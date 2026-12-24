@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DCS Manual Collector</title>
+<style>
+:root{--bg:#14181d;--panel:#1c2229;--field:#11151a;--line:#323b46;--text:#e4e9ee;--dim:#98a4b1;--accent:#f0a830;--on:#1a1204;color-scheme:dark}
+:root.light{--bg:#f2f4f6;--panel:#fff;--field:#fff;--line:#c6ced6;--text:#1b2229;--dim:#586572;--accent:#a65f00;--on:#fff;color-scheme:light}
+*{box-sizing:border-box}[hidden]{display:none!important}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--text);font:16px/1.45 system-ui,sans-serif;display:grid;grid-template:1fr auto/200px 1fr;-webkit-tap-highlight-color:transparent}
+nav{grid-row:1/3;background:var(--panel);border-right:1px solid var(--line);padding:16px 10px;display:flex;flex-direction:column;gap:4px}
+nav h1{font-size:20px;line-height:1.2;margin:0 6px 16px}
+button,input,select{font:inherit;color:inherit}
+button{min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
+button:disabled{opacity:.45}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+nav button{text-align:left;border:0}nav button[aria-current=page]{background:var(--bg);color:var(--accent);font-weight:600}
+.primary{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
+main{overflow:auto;padding:18px 20px;min-width:0}
+h2{font-size:22px;margin:0 0 2px}h3{font-size:16px;margin:0 0 6px}
+p{margin:0 0 12px;color:var(--dim)}
+footer{background:var(--panel);border-top:1px solid var(--line);padding:10px 20px;display:flex;gap:10px;align-items:center}
+#msg{flex:1;min-width:0;overflow-wrap:anywhere}
+progress{width:100%;height:6px;accent-color:var(--accent);display:block;margin-top:4px}
+input[type=search],select,input[type=number]{min-height:44px;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--field);max-width:100%}
+input[type=search]{width:100%}input[type=number]{width:6em}
+input[type=checkbox]{width:22px;height:22px;accent-color:var(--accent);flex:none;margin:0}
+label{display:flex;gap:12px;align-items:center;min-height:44px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:0 18px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(290px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.langs{display:grid;grid-template-columns:repeat(5,1fr)}.langs label{gap:6px}
+.row{border-top:1px solid var(--line);padding:4px 0}.row label{padding:6px 0}
+.row span{min-width:0;overflow-wrap:anywhere}small{color:var(--dim);display:block}
+summary{min-height:44px;padding:10px 0;font-weight:600;border-top:1px solid var(--line)}
+.pair{display:flex;border-top:1px solid var(--line);align-items:center;gap:6px}.pair .file{border:0;flex:1;min-width:0}
+.file{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--line);border-radius:0;background:none;overflow-wrap:anywhere}
+#log{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+#reader{position:fixed;inset:0;background:var(--bg);display:flex;flex-direction:column;z-index:2}
+#reader header{display:flex;flex-wrap:wrap;gap:6px;align-items:center;padding:6px 10px;background:var(--panel)}
+#reader header:nth-child(2){border-bottom:1px solid var(--line)}
+#rtitle{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#rpage{width:5em}#rsearch{width:170px}#rinfo{color:var(--dim);font-size:14px}
+#rbody{flex:1;display:flex;min-height:0}#rpanel{width:min(320px,45vw);overflow:auto;padding:12px;border-right:1px solid var(--line)}
+#rpanel .file{padding-left:calc(6px + var(--d,0)*14px)}
+#view{flex:1;overflow:auto;min-width:0;overflow-anchor:none;touch-action:pan-x pan-y}#sheets{width:max-content;min-width:100%;transform-origin:0 0}
+.sheet{position:relative;background:#fff;margin:0 auto 8px;overflow:hidden}.sheet canvas{display:block;width:100%;height:100%}
+.sheet a{position:absolute;cursor:pointer}.sheet i{position:absolute;background:#ffb30066}
+dialog{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:10px;width:min(560px,92vw)}
+dialog::backdrop{background:#000a}#dirs{height:45vh;overflow:auto;margin:8px 0}
+@media(max-width:700px){body{grid-template:1fr auto auto/1fr}nav{grid-row:3;flex-direction:row;border:0;border-top:1px solid var(--line);padding:4px}
+nav h1{display:none}nav button{flex:1;text-align:center;padding:6px 2px;font-size:14px}main{padding:14px}footer{padding:8px 14px}}
+</style>
+<nav><h1>DCS Manual Collector</h1>
+<button data-tab="library">Library</button><button data-tab="bookmarks">Bookmarks</button>
+<button data-tab="aircraft">Aircraft</button><button data-tab="results">Results</button><button data-tab="options">Options</button></nav>
+<main>
+<section id="aircraft"><h2>Aircraft</h2><p>Tick the aircraft you want documents for.</p>
+<input type="search" id="mfilter" placeholder="Filter aircraft" aria-label="Filter aircraft">
+<div class="tools"><button id="mall">Tick visible</button><button id="mnone">Untick visible</button></div>
+<div class="grid" id="modules"></div></section>
+<section id="options" hidden><h2>Options</h2><p>Changes are remembered.</p><div class="cards">
+<div class="card"><h3>Library folder</h3><small id="dest"></small><div class="tools"><button id="pick">Change folder</button></div>
+<label>Arrange by <select data-o="layout"><option value="module">Aircraft, then type<option value="type">Type, then aircraft</select></label>
+<label>Existing <select data-o="existing"><option value="update">Replace when changed<option value="archive">Replace, keep old<option value="skip">Never touch<option value="overwrite">Always replace</select></label>
+<label><input type="checkbox" data-o="write_index">Create index.html</label></div>
+<div class="card"><h3>Sources</h3>
+<label><input type="checkbox" data-o="manuals_online">Official manuals (DCS website)</label>
+<label><input type="checkbox" data-o="chuck">Chuck's Guides</label></div>
+<div class="card"><h3>Manual languages</h3><label><input type="checkbox" data-o="all_languages">All languages</label><div class="langs" id="langs"></div></div>
+<div class="card"><h3>Downloads and display</h3>
+<label>Largest item <input type="number" min="10" max="5000" data-o="max_mb"> MB</label>
+<label>At the same time <input type="number" min="1" max="6" data-o="parallel"></label>
+<label>Theme <select data-o="theme"><option value="dark">Dark<option value="light">Light</select></label></div>
+</div></section>
+<section id="results" hidden><h2>Results</h2><p id="rhint"></p>
+<input type="search" id="rfilter" placeholder="Filter results" aria-label="Filter results">
+<div class="tools"><button id="rall">Tick visible</button><button id="rnone">Untick visible</button></div><div id="items"></div><details><summary>Log</summary><div id="log"></div></details></section>
+<section id="library" hidden><h2>Library</h2><p id="lhint"></p><div id="recent" class="tools"></div>
+<input type="search" id="lfilter" placeholder="Filter manuals" aria-label="Filter manuals"><div id="files"></div></section>
+<section id="bookmarks" hidden><h2>Bookmarks</h2><p id="bhint"></p>
+<input type="search" id="bfilter" placeholder="Filter bookmarks" aria-label="Filter bookmarks"><div id="marks"></div></section>
+</main>
+<footer><div id="msg" role="status">Ready</div><button id="cancel" hidden>Cancel</button>
+<button id="find">Find</button><button id="collect">Collect</button></footer>
+<div id="reader" hidden><header><button id="rclose">Library</button><strong id="rtitle"></strong><button id="rmark">Add bookmark</button></header>
+<header><button id="rside">Contents</button><button id="rback" disabled>Back</button>
+<button id="rprev" aria-label="Previous page">&lsaquo;</button><input id="rpage" type="number" min="1" aria-label="Page"><span id="rtotal"></span><button id="rnext" aria-label="Next page">&rsaquo;</button>
+<button id="rout" aria-label="Zoom out">&minus;</button><button id="rin" aria-label="Zoom in">+</button><button id="rfit">Fit width</button>
+<input type="search" id="rsearch" placeholder="Search" aria-label="Search in this manual"><button id="rgo">Next</button><span id="rinfo" role="status"></span></header>
+<div id="rbody"><aside id="rpanel" hidden><h3>Bookmarks</h3><div id="rmarks"></div><h3>Contents</h3><div id="rtoc"></div></aside><div id="view" tabindex="0"><div id="sheets"></div></div></div></div>
+<dialog id="namer" aria-label="Bookmark"><h3 id="ntitle"></h3><input type="search" id="nname" aria-label="Name" maxlength="200">
+<div class="tools"><button id="nok" class="primary">Save</button><button id="ncancel">Cancel</button></div></dialog>
+<dialog id="picker" aria-label="Choose a folder"><h3>Choose a folder</h3><small id="cur"></small><div id="dirs"></div>
+<label><input type="search" id="sub" value="DCS Library" aria-label="New folder name" placeholder="New folder inside (optional)"></label>
+<div class="tools"><button id="pok" class="primary">Use this folder</button><button id="pcancel">Cancel</button></div></dialog>
+<script>
+const $=id=>document.getElementById(id),token=location.hash.slice(1),A=window.Android;
+let kinds={},O={},items=[],off=new Set,version=-1,since=0,busy='',tab='aircraft',files=[],root='',cur='';
+const el=(t,p={},...k)=>{const e=Object.assign(document.createElement(t),p);e.append(...k);return e};
+async function api(name,body,query=''){
+  const r=await fetch('/api/'+name+query,{method:body?'POST':'GET',headers:{'X-Token':token},body:body&&JSON.stringify(body)});
+  const d=await r.json();if(!r.ok)throw Error(d.error||'Request failed');return d}
+const say=t=>$('msg').firstChild?$('msg').firstChild.textContent=t:$('msg').textContent=t;
+const human=n=>!n?'':n>=1e5?(n/1e6).toFixed(1)+' MB':Math.max(1,Math.round(n/1e3))+' kB';
+const guard=f=>async()=>{try{await f()}catch(e){say(e.message)}};
+function go(t){tab=t;document.querySelectorAll('main>section').forEach(s=>s.hidden=s.id!==t);
+  document.querySelectorAll('nav button').forEach(b=>b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+  document.querySelector('main').scrollTop=0;if(t==='library'||t==='bookmarks')loadLibrary();document.querySelector('footer').hidden=t==='bookmarks'||t==='library'&&!busy}
+const save=guard(()=>api('options',{options:O}));
+function buttons(){const n=items.length-off.size;
+  $('find').disabled=!!busy||!O.selected.length;$('collect').disabled=!!busy||!n;$('cancel').hidden=!busy;
+  $('find').textContent=O.selected.length?`Find for ${O.selected.length} aircraft`:'Find';$('collect').textContent=n?`Collect ${n}`:'Collect';
+  $('find').className=items.length?'':'primary';$('collect').className=items.length?'primary':''}
+function theme(){document.documentElement.className=O.theme==='light'?'light':''}
+function dependent(){$('langs').querySelectorAll('input').forEach(i=>i.disabled=O.all_languages)}
+function filter(box,input){const q=input.value.toLowerCase();
+  box.querySelectorAll('[data-t]').forEach(e=>e.hidden=!e.dataset.t.toLowerCase().includes(q));
+  box.querySelectorAll('details').forEach(d=>{d.hidden=![...d.querySelectorAll('[data-t]')].some(e=>!e.hidden);if(q)d.open=true})}
+function tick(box,on){box.querySelectorAll('[data-t]:not([hidden]) input').forEach(i=>{if(i.checked!==on)i.click()})}
+function grouped(box,list,name,make){const g=new Map;list.forEach(x=>{const k=name(x);g.has(k)||g.set(k,[]);g.get(k).push(x)});
+  box.replaceChildren(...[...g].map(([k,v])=>el('details',{open:list.length<60||g.size<4},el('summary',{},`${k} (${v.length})`),...v.map(make))))}
+function drawItems(){grouped($('items'),items,i=>i.module,i=>{
+  const c=el('input',{type:'checkbox',checked:!off.has(i.id),onchange(){c.checked?off.delete(i.id):off.add(i.id);buttons()}});
+  const r=el('div',{className:'row'},el('label',{},c,el('span',{},i.title,el('small',{id:'s'+i.id}))));
+  r.dataset.t=`${i.module} ${kinds[i.kind]} ${i.title} ${i.source}`;return r});
+  items.forEach(i=>note(i));$('rhint').textContent=items.length?'Untick what you do not want, then press Collect.':'Nothing here yet. Tick aircraft, then press Find.';filter($('items'),$('rfilter'))}
+const note=(i,s)=>{$('s'+i.id).textContent=[kinds[i.kind],i.source,human(i.size),s].filter(Boolean).join(' \u00b7 ')};
+const stem=f=>f.split('/').pop().replace(/\.pdf$/i,'');
+const fileButton=(text,sub,onclick,p={})=>el('button',{className:'file',onclick,...p},text,...(sub?[el('small',{},sub)]:[]));
+let marks=[];
+const loadLibrary=guard(async()=>{const d=await api('library');files=d.files;root=d.root;marks=d.bookmarks;
+  $('lhint').textContent=files.length?'Tap a manual to read on where you left off.':A&&!A.hasStorage()?'To open a library that is already on this tablet, allow access to files.':'No manuals yet. Tick aircraft on the Aircraft page, then press Find.';
+  if(!files.length&&A&&!A.hasStorage())$('lhint').append(el('button',{onclick:()=>A.requestStorage()},'Allow access'));
+  const by=new Map(files.map(f=>[f.rel,f])),rec=d.recent.filter(f=>by.has(f)).slice(0,3);
+  $('recent').replaceChildren(...rec.map((f,n)=>el('button',{className:n?'':'primary',onclick:()=>openDoc(f)},(n?'':'Continue: ')+stem(f))));
+  grouped($('files'),files,f=>f.group,f=>{const b=fileButton(f.title.replace(/\.pdf$/i,''),[f.kind,f.progress].filter(Boolean).join(' \u00b7 '),()=>openDoc(f.rel));b.dataset.t=f.rel;return b});
+  filter($('files'),$('lfilter'));
+  const sorted=[...marks].sort((a,b)=>a.file.localeCompare(b.file)||a.page-b.page||a.offset-b.offset);
+  $('bhint').textContent=marks.length?'All bookmarks from all your manuals. Tap one to go there.':'No bookmarks yet. Use Add bookmark while reading.';
+  grouped($('marks'),sorted,m=>stem(m.file),m=>{const r=el('div',{className:'pair'},fileButton(m.name,'Page '+(m.page+1),()=>openDoc(m.file,m)),
+    el('button',{onclick:guard(async()=>{const n=await ask('Rename bookmark',m.name);if(n){await api('rename',{id:m.id,name:n});loadLibrary()}})},'Rename'),
+    el('button',{onclick:guard(async()=>{await api('unmark',{id:m.id});loadLibrary()})},'Delete'));r.dataset.t=m.name+' '+m.file;return r});
+  filter($('marks'),$('bfilter'))});
+function ask(title,value){return new Promise(done=>{const d=$('namer');$('ntitle').textContent=title;$('nname').value=value;let answer='';
+  $('nok').onclick=()=>{answer=$('nname').value.trim();d.close()};$('ncancel').onclick=()=>d.close();
+  $('nname').onkeydown=e=>{if(e.key==='Enter')$('nok').click()};d.onclose=()=>done(answer);d.showModal();$('nname').select()})}
+
+/* ---- reader: pages are drawn only near the screen, so 700-page guides fit in memory ---- */
+let lib,R=null;const view=$('view'),sheets=$('sheets'),GAP=8;
+async function openDoc(rel,place){try{
+  if(!R||R.rel!==rel){await closeDoc();$('reader').hidden=false;$('rtitle').textContent=stem(rel);$('rinfo').textContent='Opening...';
+    lib=lib||await import('/pdfjs/pdf.min.mjs');lib.GlobalWorkerOptions.workerSrc='/pdfjs/pdf.worker.min.mjs';
+    const task=lib.getDocument({url:'/doc?file='+encodeURIComponent(rel),httpHeaders:{'X-Token':token},disableAutoFetch:true,disableStream:true,rangeChunkSize:262144,
+      cMapUrl:'/pdfjs/cmaps/',cMapPacked:true,standardFontDataUrl:'/pdfjs/standard_fonts/',isEvalSupported:false});
+    const pdf=await task.promise,first=(await pdf.getPage(1)).getViewport({scale:1}),r=R={rel,pdf,zoom:0,history:[],hit:null,query:'',texts:new Map,at:{page:0,offset:0}};
+    r.pages=Array.from({length:pdf.numPages},(_,n)=>({n,w:first.width,h:first.height,el:el('div',{className:'sheet'})}));
+    sheets.replaceChildren(...r.pages.map(p=>p.el));$('rpage').max=pdf.numPages;$('rtotal').textContent='of '+pdf.numPages;$('rback').disabled=true;$('rsearch').value='';$('rinfo').textContent='';
+    r.at=files.find(f=>f.rel===rel)?.place||r.at;drawPanel();loadToc(r)}
+  $('reader').hidden=false;if(place)R.at={page:place.page,offset:place.offset};layout();keep()}
+  catch(e){if(R)await closeDoc();$('reader').hidden=true;say('Cannot open this manual: '+e.message)}}
+async function closeDoc(){if(!R)return;const r=R;await savePlace();R=null;sheets.replaceChildren();r.pdf.destroy()}
+const scale=()=>R.zoom||Math.max(.1,(view.clientWidth)/R.pages[R.at.page].w);
+function layout(){if(!R)return;const z=scale();R.pages.forEach(p=>{p.el.style.width=p.w*z+'px';p.el.style.height=p.h*z+'px'});
+  R.tops=[];let y=0;for(const p of R.pages){R.tops.push(y);y+=p.h*z+GAP}R.z=z;restore()}
+function restore(){const {page,offset}=R.at;view.scrollTop=R.tops[page]+offset*R.pages[page].h*R.z;R.set=view.scrollTop;show()}
+function whereAmI(){let a=0,b=R.tops.length-1;const y=view.scrollTop+1;while(a<b){const m=(a+b+1)>>1;R.tops[m]<=y?a=m:b=m-1}
+  return {page:a,offset:Math.min(1,Math.max(0,(view.scrollTop-R.tops[a])/(R.pages[a].h*R.z)))}}
+function show(){if(document.activeElement!==$('rpage'))$('rpage').value=R.at.page+1;
+  const top=view.scrollTop,bottom=top+view.clientHeight,m=view.clientHeight;
+  R.pages.forEach((p,n)=>{const y=R.tops[n],near=y+p.h*R.z>top-m&&y<bottom+m;near?draw(p):drop(p)})}
+function drop(p){if(p.key){p.task?.cancel();p.key=p.task=null;p.el.replaceChildren()}}
+async function draw(p){const r=R,key=r.z+'|'+r.query;if(p.key===key)return;p.task?.cancel();p.key=key;
+  try{const page=await r.pdf.getPage(p.n+1);if(R!==r||p.key!==key)return;
+    const base=page.getViewport({scale:1});
+    if(Math.abs(base.width-p.w)>.5||Math.abs(base.height-p.h)>.5){p.w=base.width;p.h=base.height;p.key=null;layout();return}
+    let d=r.z*Math.min(devicePixelRatio||1,2);d=Math.min(d,Math.sqrt(12e6/(p.w*p.h)));
+    const v=page.getViewport({scale:d}),c=el('canvas',{width:Math.floor(v.width),height:Math.floor(v.height)});
+    p.task=page.render({canvasContext:c.getContext('2d'),viewport:v});await p.task.promise;if(R!==r||p.key!==key)return;p.task=null;
+    const pct=(rect,css)=>{const [x1,y1,x2,y2]=base.convertToViewportRectangle(rect);Object.assign(css,{left:100*Math.min(x1,x2)/p.w+'%',top:100*Math.min(y1,y2)/p.h+'%',width:100*Math.abs(x2-x1)/p.w+'%',height:100*Math.abs(y2-y1)/p.h+'%'})};
+    const over=[];
+    for(const a of await page.getAnnotations())if(a.subtype==='Link'&&a.dest){const l=el('a',{onclick:()=>follow(a.dest)});pct(a.rect,l.style);over.push(l)}
+    if(r.query)for(const t of (await page.getTextContent()).items)if(t.str&&t.str.toLowerCase().includes(r.query)){const i=el('i'),[,,,,x,y]=t.transform;pct([x,y-t.height*.25,x+t.width,y+t.height],i.style);over.push(i)}
+    if(R===r&&p.key===key)p.el.replaceChildren(c,...over);page.cleanup()}
+  catch(e){if(e.name!=='RenderingCancelledException'&&R===r){p.key=null;$('rinfo').textContent='Page '+(p.n+1)+' could not be drawn'}}}
+function jump(page,offset=0){if(!R)return;R.history.push(R.at);R.history.splice(0,R.history.length-50);$('rback').disabled=false;
+  R.at={page:Math.min(R.pages.length-1,Math.max(0,page)),offset};restore();keep()}
+async function follow(dest){try{const d=typeof dest==='string'?await R.pdf.getDestination(dest):dest;if(!d)return;
+  jump(typeof d[0]==='number'?d[0]:await R.pdf.getPageIndex(d[0]))}catch(e){$('rinfo').textContent='This link does not work'}}
+let raf=0,timer=0;
+view.onscroll=()=>{if(!raf)raf=requestAnimationFrame(()=>{raf=0;if(!R||pinch)return;
+  if(Math.abs(view.scrollTop-R.set)>1){R.at=whereAmI();R.set=view.scrollTop;keep()}show()})};
+const keep=()=>{clearTimeout(timer);timer=setTimeout(savePlace,800)};
+async function savePlace(){clearTimeout(timer);if(R)try{await api('position',{file:R.rel,...R.at,pages:R.pages.length})}catch(e){$('rinfo').textContent='Place not saved: '+e.message}}
+document.addEventListener('visibilitychange',()=>{if(document.hidden)savePlace()});
+new ResizeObserver(()=>{if(R&&!$('reader').hidden)layout()}).observe(view);
+function zoomTo(z,x=view.clientWidth/2){if(!R)return;const old=R.z,left=view.scrollLeft;R.zoom=z&&Math.min(6,Math.max(.2,z));layout();view.scrollLeft=(left+x)*R.z/old-x}
+let pinch=null;const span=t=>Math.hypot(t[0].clientX-t[1].clientX,t[0].clientY-t[1].clientY);
+view.addEventListener('touchstart',e=>{if(e.touches.length===2&&R){const b=view.getBoundingClientRect(),x=(e.touches[0].clientX+e.touches[1].clientX)/2-b.left,y=(e.touches[0].clientY+e.touches[1].clientY)/2-b.top;
+  pinch={d:span(e.touches),k:1,x,y};sheets.style.transformOrigin=`${view.scrollLeft+x}px ${view.scrollTop+y}px`}},{passive:true});
+view.addEventListener('touchmove',e=>{if(pinch&&e.touches.length===2){e.preventDefault();pinch.k=span(e.touches)/pinch.d;sheets.style.transform=`scale(${pinch.k})`}},{passive:false});
+const unpinch=()=>{if(!pinch)return;const {k,x,y}=pinch;sheets.style.transform='';const at=R&&(()=>{view.scrollTop+=y;const w=whereAmI();view.scrollTop-=y;return w})();pinch=null;
+  if(R&&Math.abs(k-1)>.03){const z=Math.min(6,Math.max(.2,R.z*k));zoomTo(z,x);view.scrollTop=R.tops[at.page]+at.offset*R.pages[at.page].h*R.z-y;R.at=whereAmI();R.set=view.scrollTop;show();keep()}};
+view.addEventListener('touchend',unpinch);view.addEventListener('touchcancel',unpinch);
+async function loadToc(r){r.toc=[];$('rtoc').replaceChildren();const outline=await r.pdf.getOutline().catch(()=>null);if(R!==r)return;
+  const walk=(list,depth)=>list.forEach(o=>{r.toc.push(o);const b=fileButton(o.title,'',()=>follow(o.dest));b.style.setProperty('--d',depth);$('rtoc').append(b);walk(o.items||[],depth+1)});
+  outline?walk(outline,0):$('rtoc').append(el('small',{},'This manual has no table of contents.'))}
+async function chapter(){let best='';const index=async o=>{const d=typeof o.dest==='string'?await R.pdf.getDestination(o.dest):o.dest;return typeof d?.[0]==='number'?d[0]:R.pdf.getPageIndex(d[0])};
+  let a=0,b=R.toc.length-1;while(a<=b){const m=(a+b)>>1;let n;try{n=await index(R.toc[m])}catch(e){break}if(n<=R.at.page){best=R.toc[m].title;a=m+1}else b=m-1}return best}
+function drawPanel(){const mine=marks.filter(m=>m.file===R.rel).sort((a,b)=>a.page-b.page||a.offset-b.offset);
+  $('rmarks').replaceChildren(...(mine.length?mine.map(m=>fileButton(m.name,'Page '+(m.page+1),()=>jump(m.page,m.offset))):[el('small',{},'No bookmarks in this manual yet.')]))}
+$('rmark').onclick=guard(async()=>{const r=R,at=R.at,n=await ask('Bookmark page '+(at.page+1),await chapter()||'Page '+(at.page+1));if(!n)return;
+  try{marks.push(await api('bookmark',{file:r.rel,...at,name:n}));if(R===r){drawPanel();$('rinfo').textContent='Bookmark added'}}catch(e){$('rinfo').textContent='Bookmark not saved: '+e.message}});
+async function nextHit(){const r=R,q=$('rsearch').value.trim().toLowerCase();if(!r||q.length<2){if(r){r.query='';show()}return}
+  if(r.query!==q){r.query=q;r.hit=null}const id=r.search=(r.search||0)+1,from=r.hit===null?r.at.page:r.hit+1,total=r.pages.length;
+  for(let i=0;i<total;i++){const n=(from+i)%total;let t=r.texts.get(n);
+    if(t===undefined){t=(await(await r.pdf.getPage(n+1)).getTextContent()).items.map(x=>x.str).join(' ').toLowerCase();r.texts.set(n,t)}
+    if(R!==r||r.search!==id)return;if(i%10===0)$('rinfo').textContent=`Searching page ${n+1}...`;
+    if(t.includes(q)){r.hit=n;jump(n);$('rinfo').textContent='Found on page '+(n+1);return}}
+  $('rinfo').textContent='Not found';show()}
+$('rgo').onclick=nextHit;$('rsearch').onkeydown=e=>{if(e.key==='Enter'){e.target.blur();nextHit()}};
+$('rclose').onclick=async()=>{$('reader').hidden=true;await closeDoc();loadLibrary()};
+$('rside').onclick=()=>{$('rpanel').hidden=!$('rpanel').hidden};
+$('rback').onclick=()=>{R.at=R.history.pop();$('rback').disabled=!R.history.length;restore();keep()};
+const step=n=>{R.at={page:Math.min(R.pages.length-1,Math.max(0,R.at.page+n)),offset:0};restore();keep()};
+$('rprev').onclick=()=>step(-1);$('rnext').onclick=()=>step(1);
+$('rpage').onchange=()=>{const n=Math.round(+$('rpage').value);$('rpage').blur();if(n)jump(n-1)};
+$('rin').onclick=()=>zoomTo(R.z*1.25);$('rout').onclick=()=>zoomTo(R.z/1.25);$('rfit').onclick=()=>zoomTo(0);
+/* Called by the Android back button; true when it was used up here. */
+window.goBack=()=>{const d=document.querySelector('dialog[open]');if(d){d.close();return true}if(!$('reader').hidden){$('rclose').click();return true}return false};
+window.storageChanged=guard(async()=>{await api('reload',{});if(tab==='library'||tab==='bookmarks')loadLibrary()});
+
+let polling=false;
+async function poll(){if(polling)return;polling=true;try{for(;;){
+  const s=await api('state',null,`?since=${since}&version=${version}`);since=s.logSize;
+  if(s.log.length)$('log').append(s.log.join('\n')+'\n');
+  const was=busy;busy=s.busy;
+  if(s.items){items=s.items;off.clear();version=s.version;drawItems();if(was==='find')go('results')}
+  items.forEach(i=>s.status[i.id]&&note(i,s.status[i.id]));
+  $('msg').replaceChildren(busy?(s.log.at(-1)||$('msg').firstChild?.textContent||'Working...'):(s.summary||'Ready'));
+  if(busy){const p=el('progress',{max:s.progress[1]||1});if(s.progress[1])p.value=s.progress[0];$('msg').append(p)}
+  buttons();if(!busy)break;await new Promise(r=>setTimeout(r,500))}}
+  catch(e){say(e.message)}finally{polling=false}}
+const start=(name,body)=>guard(async()=>{
+  if(name==='collect'&&A&&!A.hasStorage()){say('Allow access to files so the library can be saved, then press Collect again.');A.requestStorage();return}
+  await api(name,{options:O,...body()});say('Working...');if(name==='collect')go('results');busy=name;buttons();poll()});
+async function browse(path){const d=await api('dirs',null,'?path='+encodeURIComponent(path));cur=d.path;$('cur').textContent=cur;
+  $('dirs').replaceChildren(...(cur!==d.home&&cur!==d.parent?[el('button',{className:'file',onclick:guard(()=>browse(d.parent))},'\u2191 Up')]:[]),
+    ...d.dirs.map(n=>el('button',{className:'file',onclick:guard(()=>browse(cur+'/'+n))},n)))}
+$('pick').onclick=guard(async()=>{if(A&&!A.hasStorage()){say('Allow access to files first, then choose the folder.');A.requestStorage();return}
+  const p=O.destination.split('/');$('sub').value=p.pop();await browse(p.join('/')||'/');$('picker').showModal()});
+$('pcancel').onclick=()=>$('picker').close();
+$('pok').onclick=()=>{const n=$('sub').value.trim().replace(/[\\/:*?"<>|]/g,'-');O.destination=(cur+(n&&n!=='..'&&n!=='.'?'/'+n:'')).replace('//','/');$('dest').textContent=O.destination;$('picker').close();save()};
+$('mall').onclick=()=>tick($('modules'),true);$('mnone').onclick=()=>tick($('modules'),false);
+$('rall').onclick=()=>tick($('items'),true);$('rnone').onclick=()=>tick($('items'),false);
+$('mfilter').oninput=()=>filter($('modules'),$('mfilter'));$('rfilter').oninput=()=>filter($('items'),$('rfilter'));$('lfilter').oninput=()=>filter($('files'),$('lfilter'));$('bfilter').oninput=()=>filter($('marks'),$('bfilter'));
+$('cancel').onclick=guard(async()=>{await api('stop',{});say('Cancelling...')});
+$('find').onclick=start('find',()=>({}));$('collect').onclick=start('collect',()=>({ids:items.filter(i=>!off.has(i.id)).map(i=>i.id)}));
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.tab));
+(async()=>{const d=await api('init');O=d.options;kinds=d.kinds;theme();$('dest').textContent=O.destination;
+  $('modules').append(...d.modules.map(m=>{const c=el('input',{type:'checkbox',checked:O.selected.includes(m),onchange(){
+    O.selected=O.selected.filter(x=>x!==m);if(c.checked)O.selected.push(m);buttons();clearTimeout(save.t);save.t=setTimeout(save,400)}});
+    const l=el('label',{},c,m);l.dataset.t=m;return l}));
+  $('langs').append(...d.languages.map(g=>{const c=el('input',{type:'checkbox',checked:O.languages.includes(g),onchange(){
+    O.languages=O.languages.filter(x=>x!==g);if(c.checked)O.languages.push(g);save()}});return el('label',{},c,g)}));
+  document.querySelectorAll('[data-o]').forEach(e=>{const k=e.dataset.o;e.type==='checkbox'?e.checked=O[k]:e.value=O[k];
+    e.onchange=()=>{if(e.type==='number'){e.value=Math.min(+e.max,Math.max(+e.min,Math.round(+e.value)||+e.min));O[k]=+e.value}
+      else O[k]=e.type==='checkbox'?e.checked:e.value;theme();dependent();save()}});
+  dependent();buttons();drawItems();await loadLibrary();go(files.length?'library':'aircraft');poll()})().catch(e=>say(e.message));
+</script></html>

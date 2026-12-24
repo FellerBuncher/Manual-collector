@@ -1,0 +1,38 @@
+plugins {
+    id "com.android.application"
+    id "com.chaquo.python"
+}
+
+// The app runs the same Python engine as the desktop tool; only the Qt window is left out.
+def pythonDir = layout.buildDirectory.dir("collector-python").get().asFile
+project.sync {
+    from("../../manual_collector") { exclude "gui.py", "reader.py", "__main__.py", "**/__pycache__/**", "assets/*.png" }
+    into new File(pythonDir, "manual_collector")
+}
+
+android {
+    namespace "nl.dcsmanuals.collector"
+    compileSdk 35
+    defaultConfig {
+        applicationId "nl.dcsmanuals.collector"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+        ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+chaquopy {
+    defaultConfig {
+        version "3.11"  // the newest version that still supports 32-bit tablets
+        pip { install "requests" }
+    }
+    sourceSets {
+        getByName("main") { srcDir pythonDir }
+    }
+}

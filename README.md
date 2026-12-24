@@ -1,1 +1,69 @@
-# Manual-collector
+# DCS Manual Collector
+
+Collects manuals for your DCS World modules in one tidy library, and lets you read them.
+It runs on Windows and, with a reduced set of functions, on Android tablets.
+
+| | Windows | Android |
+|---|---|---|
+| Official manuals from your DCS installation | yes | no DCS there |
+| Official manuals from the DCS website, also for modules you do not own | yes | yes |
+| Chuck's Guides | yes | yes |
+| Kneeboards (DCS User Files, GitHub, your own, and those inside modules) | yes | no |
+| Reader that resumes where you left off, with bookmarks across all manuals | yes | yes |
+
+## Windows
+
+1. Install [Python](https://www.python.org/downloads/) 3.10 or newer.
+2. Download this repository and double-click `Start Manual Collector.bat`. The first start installs
+   what the tool needs and takes a few minutes.
+3. **Modules**: DCS is found automatically (standalone and Steam). Installed modules are ticked; tick
+   others to get their documents too.
+4. **Sources & options**: choose sources, languages, folder arrangement and what to do with existing files.
+5. Choose the destination, press **Find documents**, untick what you do not want, press **Collect**.
+
+The result:
+
+```
+DCS Library/
+  index.html
+  F-16C Viper/
+    Official Manuals/
+    Chuck's Guides/
+    Kneeboards/<one folder per pack>/
+  _General DCS/Official Manuals/
+```
+
+Run it again whenever you like: only new and changed files are fetched.
+
+## Android
+
+The app is built by GitHub: open **Actions**, choose the latest successful *Tests and Android app* run,
+download **DCS-Manuals-Android**, unzip it and open the APK on the tablet (Android 7 or newer). Android asks
+permission to install apps from outside the Play Store.
+
+- The app asks for *access to all files*, because the library can be in any folder you choose.
+- Keep the app on screen while it downloads; Android pauses apps in the background.
+- Each build has its own signature. To install a newer one, uninstall the old one first. The library
+  folder, with your bookmarks, is not removed.
+
+## Reading
+
+Your place in each manual and all bookmarks are kept in `.reading.json` inside the library folder. Copy or
+sync that folder between PC and tablet and they come along. Read on one device at a time: when both
+change the file between syncs, the sync program decides which one wins.
+
+Shortcuts on Windows: `Ctrl+D` bookmark, `Ctrl+F` search, `Alt+Left` back, `Ctrl` with `+`/`-` zoom.
+
+## Good to know
+
+- Only pages and documents are unpacked from zip files. `.7z` and `.rar` files are saved as they are.
+- A kneeboard that has no direct download gets a shortcut to its web page instead.
+- GitHub allows a limited number of searches per hour without an account.
+- The documents belong to their authors. Keep your library for personal use.
+
+## Development
+
+`python -m manual_collector` starts the tool; `python -m pytest` runs the tests (needs `pytest` and `requests`).
+The search and download engine has no user interface code: `gui.py` and `reader.py` are the Windows
+window, `webapp.py` with `assets/mobile.html` is the interface inside the Android app (`android/`).
+PDF.js by Mozilla (Apache License 2.0) is included in `assets/pdfjs`.
