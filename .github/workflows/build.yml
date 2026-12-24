@@ -96,12 +96,14 @@ jobs:
           fi
           export KEYSTORE_ALIAS="$(LC_ALL=C keytool -list -v -keystore "$KEYSTORE_FILE" -storepass:env KEYSTORE_PASSWORD | sed -n 's/^Alias name: //p' | head -1)"
           built=android/app/build/outputs/apk/release/app-release.apk
-          (cd android && ABIS=x86_64 gradle assembleRelease)
-          mkdir emulator && cp "$built" emulator/DCS-Manuals.apk
+          mkdir emulator
+          (cd android && ABI=x86_64 gradle assembleRelease) && cp "$built" emulator/DCS-Manuals.apk
+          (cd android && ABI=armeabi-v7a gradle assembleRelease) && cp "$built" DCS-Manuals-32bit.apk
           (cd android && gradle assembleRelease)
           rm -f "$KEYSTORE_FILE"
           cp "$built" DCS-Manuals.apk
-          ls -l DCS-Manuals.apk && unzip -v DCS-Manuals.apk | sort -k3 -n -r | head -30
+          ls -l ./*.apk
+          unzip -l DCS-Manuals.apk | grep -q lib/arm64-v8a/ && unzip -l DCS-Manuals-32bit.apk | grep -q lib/armeabi-v7a/
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           "$tools/apksigner" verify --print-certs DCS-Manuals.apk
           "$tools/aapt2" dump badging DCS-Manuals.apk | tee badging.txt | head -3
@@ -109,7 +111,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: DCS-Manuals-Android
-          path: DCS-Manuals.apk
+          path: DCS-Manuals*.apk
           if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
@@ -165,6 +167,6 @@ jobs:
           elif [ "${{ needs.android.outputs.signed }}" != true ]; then
             echo "::warning::$tag is not released: add the Android signing key first (see README)"
           else
-            gh release create "$tag" files/DCS-Manual-Collector-Windows/DCS-Manual-Collector.exe files/DCS-Manuals-Android/DCS-Manuals.apk \
+            gh release create "$tag" files/DCS-Manual-Collector-Windows/DCS-Manual-Collector.exe files/DCS-Manuals-Android/*.apk \
               --target "$GITHUB_SHA" --title "DCS Manual Collector ${tag#v}" --generate-notes
           fi

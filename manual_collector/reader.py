@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QMargins, QModelIndex, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QFile, QIODevice, QMargins, QModelIndex, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtPdf import QPdfBookmarkModel, QPdfDocument, QPdfSearchModel
 from PySide6.QtPdfWidgets import QPdfView
@@ -17,6 +17,30 @@ from PySide6.QtWidgets import (
 from .library import ReadingState, resolve
 
 ROLE = Qt.ItemDataRole.UserRole
+
+
+class PdfDocument(QPdfDocument):
+    """QPdfDocument that lets go of its file when closed.
+
+    Qt itself keeps the file open, and Windows then refuses to replace or delete it.
+    """
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+        self._file: QFile | None = None
+
+    def open_file(self, path: str) -> QPdfDocument.Error:
+        self.close_file()
+        self._file = QFile(path)
+        if not self._file.open(QIODevice.OpenModeFlag.ReadOnly):
+            return QPdfDocument.Error.FileNotFound
+        self.load(self._file)
+        return self.error()
+
+    def close_file(self) -> None:
+        self.close()
+        if self._file:
+            self._file.close()
 
 
 class PdfView(QPdfView):
@@ -86,7 +110,7 @@ class ReaderPage(QWidget):
         self.rel = ""
         self.where: tuple[int, float] = (0, 0.0)
         self._settling = False
-        self.doc = QPdfDocument(self)
+        self.doc = PdfDocument(self)
         self.view = PdfView()
         self.view.setDocument(self.doc)
         self.outline = QPdfBookmarkModel(self)
@@ -183,11 +207,11 @@ class ReaderPage(QWidget):
             except ValueError as exc:
                 QMessageBox.warning(self, "Cannot open", str(exc))
                 return False
-            error = self.doc.load(str(path))
+            error = self.doc.open_file(str(path))
             if error != QPdfDocument.Error.None_:
                 reason = {QPdfDocument.Error.IncorrectPassword: "It is protected with a password.",
                           QPdfDocument.Error.InvalidFileFormat: "The file is damaged or not a PDF."}
-                self.doc.close()
+                self.doc.close_file()
                 QMessageBox.warning(self, "Cannot open", f"{path.name}\n" + reason.get(error, "It could not be read."))
                 return False
             self.state, self.rel = state, rel
@@ -244,7 +268,7 @@ class ReaderPage(QWidget):
     def close_document(self) -> None:
         self.save()
         self.rel = ""
-        self.doc.close()
+        self.doc.close_file()
 
     # -- moving around
 

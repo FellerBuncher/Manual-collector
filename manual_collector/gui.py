@@ -11,7 +11,6 @@ from pathlib import Path
 import requests
 from PySide6.QtCore import QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPalette
-from PySide6.QtPdf import QPdfDocument
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame,
     QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QMainWindow,
@@ -25,7 +24,7 @@ from .collector import Collector, check_destination, find, item_dir
 from .library import ReadingState, list_documents, progress_text
 from .models import KIND_LABEL, Cancelled, Item, Module, Options
 from .net import Http
-from .reader import ReaderPage
+from .reader import PdfDocument, ReaderPage
 
 ROLE = Qt.ItemDataRole.UserRole
 ASSETS = (Path(__file__).parent / "assets").as_posix()
@@ -896,7 +895,7 @@ class MainWindow(QMainWindow):
     def check_for_update(self, quiet: bool = False) -> None:
         """Ask GitHub for a newer release; `quiet` says nothing unless there is one."""
         self.update_button.setEnabled(False)
-        worker = Worker(lambda w: updater.check(Http(w.cancel), ".exe"), self)
+        worker = Worker(lambda w: updater.check(Http(w.cancel), updater.WINDOWS_FILE), self)
 
         def found(update) -> None:
             self.update = update
@@ -977,11 +976,19 @@ def self_test(icon: QIcon) -> int:
                          b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
                          b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\n"
                          b"trailer<</Root 1 0 R>>\n%%EOF")
-        doc = QPdfDocument()
-        doc.load(str(path))
+        doc = PdfDocument()
+        doc.open_file(str(path))
         drawn = doc.pageCount() == 1 and not doc.render(0, QSize(200, 100)).isNull()
-        doc.close()
+        doc.close_file()
+        path.unlink()  # fails on Windows when the reader does not release its file
     return 0 if drawn else 3
+
+
+def run_self_test(icon: QIcon) -> int:
+    try:
+        return self_test(icon)
+    except Exception:  # an exit code for the build, instead of an error window that waits for a click
+        return 4
 
 
 def main() -> int:
@@ -999,5 +1006,5 @@ def main() -> int:
     if "--self-test" not in sys.argv and window.opts.check_updates:
         window.check_for_update(quiet=True)
     if "--self-test" in sys.argv:  # used by the build: prove that the packaged program starts
-        QTimer.singleShot(1000, lambda: app.exit(self_test(icon)))
+        QTimer.singleShot(1000, lambda: app.exit(run_self_test(icon)))
     return app.exec()

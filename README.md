@@ -40,7 +40,8 @@ Run it again whenever you like: only new and changed files are fetched.
 
 Download `DCS-Manuals.apk` from the
 [latest release](https://github.com/FellerBuncher/Manual-collector/releases/latest) and open it on the tablet (Android 7 or
-newer). Android asks permission to install apps from outside the Play Store.
+newer). Android asks permission to install apps from outside the Play Store. If an older tablet says the app is not
+compatible, use `DCS-Manuals-32bit.apk` instead.
 
 - The app asks for *access to all files*, because the library can be in any folder you choose.
 - Keep the app on screen while it downloads; Android pauses apps in the background.

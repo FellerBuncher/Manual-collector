@@ -113,7 +113,7 @@ class App:
     def update(self, _body) -> dict:
         """Is there a newer release? Remembers it for `get_update`."""
         try:
-            self.newer = updater.check(Http(), ".apk")
+            self.newer = updater.check(Http(), updater.ANDROID_FILE)
         except DownloadError as exc:
             raise ValueError(f"Could not look for updates: {exc}") from exc
         return {"version": self.newer.version if self.newer else ""}

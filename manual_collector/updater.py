@@ -20,6 +20,8 @@ from . import __version__
 from .net import DownloadError, Http
 
 LATEST = "https://api.github.com/repos/FellerBuncher/Manual-collector/releases/latest"
+WINDOWS_FILE = "DCS-Manual-Collector.exe"
+ANDROID_FILE = "DCS-Manuals.apk" if sys.maxsize > 2**32 else "DCS-Manuals-32bit.apk"
 MAX_BYTES = 500_000_000
 
 
@@ -37,14 +39,14 @@ def _version(text: str) -> tuple[int, ...]:
     return tuple(map(int, match.groups())) if match else ()
 
 
-def check(http: Http, extension: str) -> Update | None:
+def check(http: Http, filename: str) -> Update | None:
     """The newest release when it is newer than this program and holds a file for it."""
     release = http.json(LATEST)
     if _version(str(release.get("tag_name", ""))) <= _version(__version__):
         return None
     for asset in release.get("assets", []):
         digest = str(asset.get("digest") or "")
-        if asset["name"].lower().endswith(extension) and digest.startswith("sha256:"):
+        if asset["name"] == filename and digest.startswith("sha256:"):
             return Update(release["tag_name"].lstrip("v"), asset["browser_download_url"],
                           digest[7:].lower(), asset.get("size", 0), release.get("html_url", ""))
     return None
