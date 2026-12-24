@@ -1,2 +1,1 @@
-*.bat -text
 manual_collector/assets/pdfjs/** -diff linguist-vendored

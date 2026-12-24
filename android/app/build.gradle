@@ -6,7 +6,7 @@ plugins {
 // The app runs the same Python engine as the desktop tool; only the Qt window is left out.
 def pythonDir = layout.buildDirectory.dir("collector-python").get().asFile
 project.sync {
-    from("../../manual_collector") { exclude "gui.py", "reader.py", "__main__.py", "**/__pycache__/**", "assets/*.png" }
+    from("../../manual_collector") { exclude "gui.py", "reader.py", "__main__.py", "**/__pycache__/**", "assets/*.png", "assets/*.ico" }
     into new File(pythonDir, "manual_collector")
 }
 

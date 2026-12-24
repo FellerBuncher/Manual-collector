@@ -13,9 +13,10 @@ It runs on Windows and, with a reduced set of functions, on Android tablets.
 
 ## Windows
 
-1. Install [Python](https://www.python.org/downloads/) 3.10 or newer.
-2. Download this repository and double-click `Start Manual Collector.bat`. The first start installs
-   what the tool needs and takes a few minutes.
+1. Open **Actions**, choose the latest successful *Windows and Android tools* run, download
+   **DCS-Manual-Collector-Windows** and unzip it. You need to be signed in to GitHub.
+2. Double-click `DCS Manual Collector.exe`. Nothing else has to be installed. The exe is not signed, so Windows
+   may warn the first time: choose *More info*, then *Run anyway*.
 3. **Modules**: DCS is found automatically (standalone and Steam). Installed modules are ticked; tick
    others to get their documents too.
 4. **Sources & options**: choose sources, languages, folder arrangement and what to do with existing files.
@@ -37,7 +38,7 @@ Run it again whenever you like: only new and changed files are fetched.
 
 ## Android
 
-The app is built by GitHub: open **Actions**, choose the latest successful *Tests and Android app* run,
+The app is built by GitHub: open **Actions**, choose the latest successful *Windows and Android tools* run,
 download **DCS-Manuals-Android**, unzip it and open the APK on the tablet (Android 7 or newer). Android asks
 permission to install apps from outside the Play Store.
 

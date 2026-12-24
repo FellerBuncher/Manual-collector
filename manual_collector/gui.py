@@ -7,8 +7,8 @@ import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QThread, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QPalette
+from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame,
     QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QMainWindow,
@@ -896,6 +896,10 @@ def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("DCS Manual Collector")
     app.setStyle("Fusion")
+    icon = QIcon(f"{ASSETS}/icon.png")
+    app.setWindowIcon(icon)
     window = MainWindow(Options.load())
     window.show()
+    if "--self-test" in sys.argv:  # used by the build: prove that the packaged program starts
+        QTimer.singleShot(1000, lambda: app.exit(1 if icon.pixmap(32).isNull() else 0))
     return app.exec()

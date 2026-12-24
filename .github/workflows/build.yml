@@ -1,4 +1,4 @@
-name: Tests and Android app
+name: Windows and Android tools
 
 on:
   push:
@@ -20,6 +20,33 @@ jobs:
           python-version: "3.11"
       - run: python -m pip install requests pytest
       - run: python -m pytest -q
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install -r requirements.txt pyinstaller
+      - name: Build the exe
+        run: >
+          pyinstaller --onefile --windowed --noconfirm --name "DCS Manual Collector" --paths .
+          --icon manual_collector/assets/icon.ico
+          --add-data "manual_collector/assets/*.png;manual_collector/assets"
+          manual_collector/__main__.py
+      - name: Check that the exe starts
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $p = Start-Process "dist/DCS Manual Collector.exe" -ArgumentList "--self-test" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "The exe did not finish its self-test" }
+          if ($p.ExitCode -ne 0) { throw "The exe failed with code $($p.ExitCode)" }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: DCS-Manual-Collector-Windows
+          path: dist/DCS Manual Collector.exe
+          if-no-files-found: error
 
   android:
     runs-on: ubuntu-latest
