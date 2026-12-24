@@ -13,16 +13,19 @@ import os
 import pkgutil
 import re
 import secrets
+import tempfile
 import threading
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
+from . import __version__, updater
 from .catalog import BY_NAME, LANGUAGES
 from .collector import Collector, check_destination, find
 from .library import ReadingState, list_documents, progress_text, resolve
 from .models import KIND_LABEL, Cancelled, Item, Module, Options
+from .net import DownloadError, Http
 
 
 class App:
@@ -42,12 +45,14 @@ class App:
         self.version = 0  # grows when `items` is replaced
         self.status: dict[int, str] = {}
         self.summary = ""
+        self.newer: updater.Update | None = None
+        self.apk = ""  # downloaded update, ready to install
 
     # -- what the page asks for
 
     def init(self, _query) -> dict:
         return {"modules": list(BY_NAME), "options": asdict(self.opts), "languages": LANGUAGES,
-                "kinds": KIND_LABEL}
+                "kinds": KIND_LABEL, "version": __version__}
 
     def _reading(self) -> ReadingState:
         """Reading state of the current library; reread when the folder has changed."""
@@ -64,7 +69,7 @@ class App:
         since, version = int(query.get("since", 0)), int(query.get("version", -1))
         reply = {"busy": self.busy, "progress": self.progress, "log": self.log[since:],
                  "logSize": len(self.log), "status": dict(self.status), "version": self.version,
-                 "summary": self.summary}
+                 "summary": self.summary, "apk": self.apk}
         if version != self.version:
             reply["items"] = [{"id": n, "module": i.module, "kind": i.kind, "title": i.title,
                                "source": i.source, "size": i.size} for n, i in enumerate(self.items)]
@@ -104,6 +109,29 @@ class App:
         except OSError:
             names = []
         return {"path": str(path), "parent": str(path.parent), "dirs": names, "home": self.storage_root}
+
+    def update(self, _body) -> dict:
+        """Is there a newer release? Remembers it for `get_update`."""
+        try:
+            self.newer = updater.check(Http(), updater.ANDROID_FILE)
+        except DownloadError as exc:
+            raise ValueError(f"Could not look for updates: {exc}") from exc
+        return {"version": self.newer.version if self.newer else ""}
+
+    def get_update(self, _body) -> dict:
+        """Download the release found by `update`; `state` then reports the APK to install."""
+        update = self.newer
+        if not update:
+            raise ValueError("There is no update to install.")
+        self.apk = ""
+
+        def job() -> None:
+            self.add_log(f"Downloading version {update.version}...")
+            target = Path(tempfile.gettempdir()) / "update.apk"
+            self.apk = str(updater.download(Http(self.cancel), update, target, self.set_progress))
+            self.summary = "Update downloaded"
+
+        return self._start("update", job)
 
     def options(self, body) -> dict:
         self.opts.apply(body.get("options"))
@@ -180,7 +208,8 @@ class App:
 
 
 GET = ("init", "state", "library", "dirs")
-POST = ("options", "find", "collect", "stop", "reload", "position", "bookmark", "rename", "unmark")
+POST = ("options", "find", "collect", "stop", "reload", "position", "bookmark", "rename", "unmark",
+        "update", "get_update")
 
 
 def _handler(app: App):

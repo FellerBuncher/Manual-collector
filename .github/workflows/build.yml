@@ -30,26 +30,42 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -r requirements.txt pyinstaller
       - name: Build the exe
-        run: >
-          pyinstaller --onefile --windowed --noconfirm --name "DCS Manual Collector" --paths .
-          --icon manual_collector/assets/icon.ico
-          --add-data "manual_collector/assets/*.png;manual_collector/assets"
-          manual_collector/__main__.py
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm packaging/windows.spec
+          "Size: {0:N1} MB" -f ((Get-Item dist/DCS-Manual-Collector.exe).Length / 1MB)
       - name: Check that the exe starts
         shell: pwsh
         timeout-minutes: 3
         run: |
-          $p = Start-Process "dist/DCS Manual Collector.exe" -ArgumentList "--self-test" -PassThru
+          $p = Start-Process "dist/DCS-Manual-Collector.exe" -ArgumentList "--self-test" -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "The exe did not finish its self-test" }
           if ($p.ExitCode -ne 0) { throw "The exe failed with code $($p.ExitCode)" }
+      - name: Check that the exe can replace itself
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $dir = New-Item -ItemType Directory "$env:RUNNER_TEMP/update test"
+          $exe = "$dir/tool.exe"; $new = "$dir/tool.exe.new"
+          Copy-Item "dist/DCS-Manual-Collector.exe" $exe; Copy-Item $exe $new
+          Add-Content $new "marker"   # makes the new file recognisable
+          $size = (Get-Item $new).Length
+          Start-Process $exe -ArgumentList "--self-test-update", "`"$new`"" -Wait
+          foreach ($i in 1..60) { if (-not (Get-Process tool -ErrorAction SilentlyContinue)) { break }; Start-Sleep 1 }
+          if ((Test-Path $new) -or (Get-Item $exe).Length -ne $size) { throw "The exe was not replaced" }
+          $p = Start-Process $exe -ArgumentList "--self-test" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "The replaced exe does not start" }
+          if (Test-Path "$exe.old") { throw "The old exe was left behind" }
       - uses: actions/upload-artifact@v4
         with:
           name: DCS-Manual-Collector-Windows
-          path: dist/DCS Manual Collector.exe
+          path: dist/DCS-Manual-Collector.exe
           if-no-files-found: error
 
   android:
     runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.build.outputs.signed }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -63,6 +79,7 @@ jobs:
         with:
           gradle-version: "8.14.3"
       - name: Build and sign the APK
+        id: build
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -70,6 +87,7 @@ jobs:
           export KEYSTORE_FILE="$RUNNER_TEMP/release.p12"
           if [ -n "$KEYSTORE_BASE64" ]; then
             printf %s "$KEYSTORE_BASE64" | base64 --decode --ignore-garbage > "$KEYSTORE_FILE"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::No signing key in the repository secrets: signed with a temporary key. This APK cannot be updated in place."
             export KEYSTORE_PASSWORD="$(openssl rand -hex 16)"
@@ -77,9 +95,15 @@ jobs:
               -alias temporary -keyalg RSA -keysize 3072 -validity 365 -dname "CN=Temporary"
           fi
           export KEYSTORE_ALIAS="$(LC_ALL=C keytool -list -v -keystore "$KEYSTORE_FILE" -storepass:env KEYSTORE_PASSWORD | sed -n 's/^Alias name: //p' | head -1)"
-          (cd android && gradle --no-daemon assembleRelease)
+          built=android/app/build/outputs/apk/release/app-release.apk
+          mkdir emulator
+          (cd android && ABI=x86_64 gradle assembleRelease) && cp "$built" emulator/DCS-Manuals.apk
+          (cd android && ABI=armeabi-v7a gradle assembleRelease) && cp "$built" DCS-Manuals-32bit.apk
+          (cd android && gradle assembleRelease)
           rm -f "$KEYSTORE_FILE"
-          cp android/app/build/outputs/apk/release/app-release.apk DCS-Manuals.apk
+          cp "$built" DCS-Manuals.apk
+          ls -l ./*.apk
+          unzip -l DCS-Manuals.apk | grep -q lib/arm64-v8a/ && unzip -l DCS-Manuals-32bit.apk | grep -q lib/armeabi-v7a/
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           "$tools/apksigner" verify --print-certs DCS-Manuals.apk
           "$tools/aapt2" dump badging DCS-Manuals.apk | tee badging.txt | head -3
@@ -87,5 +111,66 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: DCS-Manuals-Android
-          path: DCS-Manuals.apk
+          path: DCS-Manuals*.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-build
+          path: emulator/DCS-Manuals.apk
+          retention-days: 1
+
+  android-start:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4  # the same app for the emulator's processor type
+        with:
+          name: emulator-build
+      - name: Allow the emulator to use hardware acceleration
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_tablet
+          disable-animations: true
+          script: bash tests/android_start.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screen
+          path: screen-*.png
+          retention-days: 7
+
+  # A new version number on main becomes a release, which the installed tools then update to.
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, windows, android, android-start]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+      - name: Publish the release
+        run: |
+          tag="v$(sed -n 's/^__version__ = "\(.*\)"/\1/p' manual_collector/__init__.py)"
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            gh release create "$tag" files/DCS-Manual-Collector-Windows/DCS-Manual-Collector.exe \
+              --target "$GITHUB_SHA" --title "DCS Manual Collector ${tag#v}" --notes-file .github/release-notes.md
+          fi
+          # Android only updates an app when the key stays the same, so a temporary key is never published.
+          if [ "${{ needs.android.outputs.signed }}" != true ]; then
+            echo "::warning::$tag has no Android app yet: add the signing key (see README), then re-run all jobs"
+          elif gh release view "$tag" --json assets --jq '.assets[].name' | grep -q '[.]apk$'; then
+            echo "$tag is complete; raise __version__ to publish a new release"
+          else
+            gh release upload "$tag" files/DCS-Manuals-Android/*.apk
+          fi

@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
+import requests
+from PySide6.QtCore import QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPalette
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame,
@@ -16,12 +18,13 @@ from PySide6.QtWidgets import (
     QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget,
 )
 
-from . import __version__, scanner
+from . import __version__, scanner, updater
 from .catalog import LANGUAGES
 from .collector import Collector, check_destination, find, item_dir
 from .library import ReadingState, list_documents, progress_text
 from .models import KIND_LABEL, Cancelled, Item, Module, Options
-from .reader import ReaderPage
+from .net import Http
+from .reader import PdfDocument, ReaderPage
 
 ROLE = Qt.ItemDataRole.UserRole
 ASSETS = (Path(__file__).parent / "assets").as_posix()
@@ -182,6 +185,8 @@ class MainWindow(QMainWindow):
         self.worker: Worker | None = None
         self.closing = False
         self.busy = False
+        self.update: updater.Update | None = None
+        self.update_worker: Worker | None = None
         self.rows: dict[int, QTreeWidgetItem] = {}
         self.setWindowTitle("DCS Manual Collector")
         self.resize(1120, 780)
@@ -217,6 +222,8 @@ class MainWindow(QMainWindow):
         self.theme.setCurrentIndex(max(0, self.theme.findData(opts.theme)))
         self.theme.currentIndexChanged.connect(self.apply_theme)
         nav.addWidget(self.theme)
+        self.update_button = button("Check for updates", self.update_clicked)
+        nav.addWidget(self.update_button)
         nav.addWidget(label(f"Version {__version__}", "dim"))
 
         right = QVBoxLayout()
@@ -559,6 +566,7 @@ class MainWindow(QMainWindow):
         grid.addWidget(group(
             "Downloads",
             row(label("Largest item"), self._spin("max_mb", 10, 5000, " MB"), None),
+            self._check("check_updates", "Look for a new version of this tool at startup"),
             row(label("At the same time"), self._spin("parallel", 1, 6), None),
         ), 2, 1)
         grid.setColumnStretch(0, 1)
@@ -758,6 +766,7 @@ class MainWindow(QMainWindow):
     def _finished(self) -> None:
         self.worker = None
         self._set_busy(False)
+        self.update_button.setEnabled(True)
         if self.closing:
             self.close()
 
@@ -881,15 +890,105 @@ class MainWindow(QMainWindow):
             path = Path(item.files[0].src)
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent if item.pack else path)))
 
+    # ---------------------------------------------------------------- updates
+
+    def check_for_update(self, quiet: bool = False) -> None:
+        """Ask GitHub for a newer release; `quiet` says nothing unless there is one."""
+        self.update_button.setEnabled(False)
+        worker = Worker(lambda w: updater.check(Http(w.cancel), updater.WINDOWS_FILE), self)
+
+        def found(update) -> None:
+            self.update = update
+            if update:
+                self.update_button.setText(f"Update to {update.version}")
+                self.update_button.setObjectName("primary")
+                self.update_button.style().polish(self.update_button)
+                self.add_log(f"Version {update.version} is available")
+            elif not quiet:
+                self.message.setText("You have the latest version")
+                QMessageBox.information(self, "No update", f"Version {__version__} is the latest.")
+
+        def failed(text: str) -> None:
+            self.add_log(f"Could not look for updates: {text}")
+            if not quiet:
+                QMessageBox.warning(self, "Could not look for updates", text)
+
+        def finished() -> None:
+            self.update_worker = None
+            self.update_button.setEnabled(True)
+
+        worker.result.connect(found)
+        worker.failed.connect(failed)
+        worker.finished.connect(finished)
+        self.update_worker = worker
+        worker.start()
+
+    def update_clicked(self) -> None:
+        if not self.update:
+            self.check_for_update()
+            return
+        update, exe = self.update, updater.exe_path()
+        if exe is None:  # started from source
+            QDesktopServices.openUrl(QUrl(update.page))
+            return
+        if self.busy:
+            QMessageBox.information(self, "Busy", "Wait until the current task is finished, then update.")
+            return
+        if QMessageBox.question(self, "Update", f"Install version {update.version} now? The tool "
+                                "restarts itself. Your library and settings stay as they are."
+                                ) != QMessageBox.StandardButton.Yes:
+            return
+        self.add_log(f"Downloading version {update.version}...")
+        self.update_button.setEnabled(False)
+        self._start(lambda w: updater.download(Http(w.cancel), update, exe.with_name(exe.name + ".new"),
+                                               w.progress.emit), self._install_update)
+
+    def _install_update(self, new: Path) -> None:
+        try:
+            updater.install(new)
+        except OSError as exc:
+            QMessageBox.critical(self, "Update not installed", f"{exc}\n\nThe current version still works. You can "
+                                 f"also download the new one yourself from\n{self.update.page}")
+            return
+        self.closing = True  # closes as soon as the download thread has ended
+
     def closeEvent(self, event) -> None:
         self.reader.save()
         self.save_options()
+        if self.update_worker:
+            self.update_worker.cancel.set()
+            self.update_worker.wait(20000)
         if self.worker:  # finish cancelling first, so no half-written file is left behind
             self.closing = True
             self.cancel()
             event.ignore()
         else:
             event.accept()
+
+
+def self_test(icon: QIcon) -> int:
+    """0 when the parts a packaged program could be missing are there."""
+    if icon.pixmap(32).isNull() or not Path(requests.certs.where()).is_file():
+        return 2
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "test.pdf"
+        path.write_bytes(b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+                         b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+                         b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\n"
+                         b"trailer<</Root 1 0 R>>\n%%EOF")
+        doc = PdfDocument()
+        doc.open_file(str(path))
+        drawn = doc.pageCount() == 1 and not doc.render(0, QSize(200, 100)).isNull()
+        doc.close_file()
+        path.unlink()  # fails on Windows when the reader does not release its file
+    return 0 if drawn else 3
+
+
+def run_self_test(icon: QIcon) -> int:
+    try:
+        return self_test(icon)
+    except Exception:  # an exit code for the build, instead of an error window that waits for a click
+        return 4
 
 
 def main() -> int:
@@ -900,6 +999,12 @@ def main() -> int:
     app.setWindowIcon(icon)
     window = MainWindow(Options.load())
     window.show()
+    updater.clean_up()
+    if "--self-test-update" in sys.argv:  # used by the build: replace this program with another file
+        updater.install(Path(sys.argv[-1]), "--self-test")
+        return 0
+    if "--self-test" not in sys.argv and window.opts.check_updates:
+        window.check_for_update(quiet=True)
     if "--self-test" in sys.argv:  # used by the build: prove that the packaged program starts
-        QTimer.singleShot(1000, lambda: app.exit(1 if icon.pixmap(32).isNull() else 0))
+        QTimer.singleShot(1000, lambda: app.exit(run_self_test(icon)))
     return app.exec()

@@ -15,7 +15,7 @@ button,input,select{font:inherit;color:inherit}
 button{min-height:44px;padding:8px 16px;border:1px solid var(--line);border-radius:6px;background:var(--panel)}
 button:disabled{opacity:.45}
 :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
-nav button{text-align:left;border:0}nav button[aria-current=page]{background:var(--bg);color:var(--accent);font-weight:600}
+nav [data-tab]{text-align:left;border:0}nav button[aria-current=page]{background:var(--bg);color:var(--accent);font-weight:600}
 .primary{background:var(--accent);color:var(--on);border-color:var(--accent);font-weight:600}
 main{overflow:auto;padding:18px 20px;min-width:0}
 h2{font-size:22px;margin:0 0 2px}h3{font-size:16px;margin:0 0 6px}
@@ -53,7 +53,7 @@ dialog::backdrop{background:#000a}#dirs{height:45vh;overflow:auto;margin:8px 0}
 @media(max-width:700px){body{grid-template:1fr auto auto/1fr}nav{grid-row:3;flex-direction:row;border:0;border-top:1px solid var(--line);padding:4px}
 nav h1{display:none}nav button{flex:1;text-align:center;padding:6px 2px;font-size:14px}main{padding:14px}footer{padding:8px 14px}}
 </style>
-<nav><h1>DCS Manual Collector</h1>
+<nav><h1>DCS Manual Collector</h1><button id="updnav" class="primary" hidden></button>
 <button data-tab="library">Library</button><button data-tab="bookmarks">Bookmarks</button>
 <button data-tab="aircraft">Aircraft</button><button data-tab="results">Results</button><button data-tab="options">Options</button></nav>
 <main>
@@ -75,6 +75,7 @@ nav h1{display:none}nav button{flex:1;text-align:center;padding:6px 2px;font-siz
 <label>Largest item <input type="number" min="10" max="5000" data-o="max_mb"> MB</label>
 <label>At the same time <input type="number" min="1" max="6" data-o="parallel"></label>
 <label>Theme <select data-o="theme"><option value="dark">Dark<option value="light">Light</select></label></div>
+<div class="card"><h3>This app</h3><small id="ver"></small><label><input type="checkbox" data-o="check_updates">Look for updates at startup</label><div class="tools"><button id="upd">Check for updates</button></div></div>
 </div></section>
 <section id="results" hidden><h2>Results</h2><p id="rhint"></p>
 <input type="search" id="rfilter" placeholder="Filter results" aria-label="Filter results">
@@ -108,7 +109,7 @@ const say=t=>$('msg').firstChild?$('msg').firstChild.textContent=t:$('msg').text
 const human=n=>!n?'':n>=1e5?(n/1e6).toFixed(1)+' MB':Math.max(1,Math.round(n/1e3))+' kB';
 const guard=f=>async()=>{try{await f()}catch(e){say(e.message)}};
 function go(t){tab=t;document.querySelectorAll('main>section').forEach(s=>s.hidden=s.id!==t);
-  document.querySelectorAll('nav button').forEach(b=>b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+  document.querySelectorAll('nav [data-tab]').forEach(b=>b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
   document.querySelector('main').scrollTop=0;if(t==='library'||t==='bookmarks')loadLibrary();document.querySelector('footer').hidden=t==='bookmarks'||t==='library'&&!busy}
 const save=guard(()=>api('options',{options:O}));
 function buttons(){const n=items.length-off.size;
@@ -229,6 +230,11 @@ const step=n=>{R.at={page:Math.min(R.pages.length-1,Math.max(0,R.at.page+n)),off
 $('rprev').onclick=()=>step(-1);$('rnext').onclick=()=>step(1);
 $('rpage').onchange=()=>{const n=Math.round(+$('rpage').value);$('rpage').blur();if(n)jump(n-1)};
 $('rin').onclick=()=>zoomTo(R.z*1.25);$('rout').onclick=()=>zoomTo(R.z/1.25);$('rfit').onclick=()=>zoomTo(0);
+let newer='';
+async function lookForUpdate(quiet){try{newer=(await api('update',{})).version}catch(e){if(!quiet)say(e.message);return}
+  $('updnav').hidden=!newer;if(newer)$('updnav').textContent=$('upd').textContent='Update to '+newer;else if(!quiet)say('You have the latest version')}
+const getUpdate=guard(async()=>{await api('get_update',{});say('Downloading the update...');busy='update';buttons();document.querySelector('footer').hidden=false;poll()});
+$('updnav').onclick=getUpdate;$('upd').onclick=()=>newer?getUpdate():lookForUpdate();
 /* Called by the Android back button; true when it was used up here. */
 window.goBack=()=>{const d=document.querySelector('dialog[open]');if(d){d.close();return true}if(!$('reader').hidden){$('rclose').click();return true}return false};
 window.storageChanged=guard(async()=>{await api('reload',{});if(tab==='library'||tab==='bookmarks')loadLibrary()});
@@ -242,7 +248,8 @@ async function poll(){if(polling)return;polling=true;try{for(;;){
   items.forEach(i=>s.status[i.id]&&note(i,s.status[i.id]));
   $('msg').replaceChildren(busy?(s.log.at(-1)||$('msg').firstChild?.textContent||'Working...'):(s.summary||'Ready'));
   if(busy){const p=el('progress',{max:s.progress[1]||1});if(s.progress[1])p.value=s.progress[0];$('msg').append(p)}
-  buttons();if(!busy)break;await new Promise(r=>setTimeout(r,500))}}
+  buttons();if(was==='update'&&!busy&&s.apk)A?A.install(s.apk):0;
+  if(!busy)break;await new Promise(r=>setTimeout(r,500))}}
   catch(e){say(e.message)}finally{polling=false}}
 const start=(name,body)=>guard(async()=>{
   if(name==='collect'&&A&&!A.hasStorage()){say('Allow access to files so the library can be saved, then press Collect again.');A.requestStorage();return}
@@ -259,7 +266,7 @@ $('rall').onclick=()=>tick($('items'),true);$('rnone').onclick=()=>tick($('items
 $('mfilter').oninput=()=>filter($('modules'),$('mfilter'));$('rfilter').oninput=()=>filter($('items'),$('rfilter'));$('lfilter').oninput=()=>filter($('files'),$('lfilter'));$('bfilter').oninput=()=>filter($('marks'),$('bfilter'));
 $('cancel').onclick=guard(async()=>{await api('stop',{});say('Cancelling...')});
 $('find').onclick=start('find',()=>({}));$('collect').onclick=start('collect',()=>({ids:items.filter(i=>!off.has(i.id)).map(i=>i.id)}));
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.tab));
+document.querySelectorAll('nav [data-tab]').forEach(b=>b.onclick=()=>go(b.dataset.tab));
 (async()=>{const d=await api('init');O=d.options;kinds=d.kinds;theme();$('dest').textContent=O.destination;
   $('modules').append(...d.modules.map(m=>{const c=el('input',{type:'checkbox',checked:O.selected.includes(m),onchange(){
     O.selected=O.selected.filter(x=>x!==m);if(c.checked)O.selected.push(m);buttons();clearTimeout(save.t);save.t=setTimeout(save,400)}});
@@ -269,5 +276,5 @@ document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>go(b.dataset.ta
   document.querySelectorAll('[data-o]').forEach(e=>{const k=e.dataset.o;e.type==='checkbox'?e.checked=O[k]:e.value=O[k];
     e.onchange=()=>{if(e.type==='number'){e.value=Math.min(+e.max,Math.max(+e.min,Math.round(+e.value)||+e.min));O[k]=+e.value}
       else O[k]=e.type==='checkbox'?e.checked:e.value;theme();dependent();save()}});
-  dependent();buttons();drawItems();await loadLibrary();go(files.length?'library':'aircraft');poll()})().catch(e=>say(e.message));
+  dependent();buttons();drawItems();await loadLibrary();go(files.length?'library':'aircraft');$('ver').textContent='Version '+d.version;if(O.check_updates)lookForUpdate(true);poll()})().catch(e=>say(e.message));
 </script></html>

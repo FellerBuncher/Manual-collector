@@ -90,6 +90,7 @@ class Options:
     parallel: int = 3
     write_index: bool = True
     open_when_done: bool = False
+    check_updates: bool = True
     theme: str = "dark"  # dark | light
 
     @staticmethod
