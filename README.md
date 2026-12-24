@@ -92,7 +92,8 @@ matches the checksum GitHub publishes. You can switch the check off in the optio
 ## Making a release
 
 Raise `__version__` in `manual_collector/__init__.py` and merge to `main`. GitHub tests and builds both tools and
-publishes them. Nothing is released while the Android signing key is missing.
+publishes them. Without the Android signing key only the Windows program is published; after adding the key, re-run
+all jobs of the last run on `main` to add the Android app.
 
 ## Development
 

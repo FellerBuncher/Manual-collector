@@ -162,11 +162,15 @@ jobs:
       - name: Publish the release
         run: |
           tag="v$(sed -n 's/^__version__ = "\(.*\)"/\1/p' manual_collector/__init__.py)"
-          if gh release view "$tag" > /dev/null 2>&1; then
-            echo "$tag was released before; raise __version__ to publish a new release"
-          elif [ "${{ needs.android.outputs.signed }}" != true ]; then
-            echo "::warning::$tag is not released: add the Android signing key first (see README)"
+          if ! gh release view "$tag" > /dev/null 2>&1; then
+            gh release create "$tag" files/DCS-Manual-Collector-Windows/DCS-Manual-Collector.exe \
+              --target "$GITHUB_SHA" --title "DCS Manual Collector ${tag#v}" --notes-file .github/release-notes.md
+          fi
+          # Android only updates an app when the key stays the same, so a temporary key is never published.
+          if [ "${{ needs.android.outputs.signed }}" != true ]; then
+            echo "::warning::$tag has no Android app yet: add the signing key (see README), then re-run all jobs"
+          elif gh release view "$tag" --json assets --jq '.assets[].name' | grep -q '[.]apk$'; then
+            echo "$tag is complete; raise __version__ to publish a new release"
           else
-            gh release create "$tag" files/DCS-Manual-Collector-Windows/DCS-Manual-Collector.exe files/DCS-Manuals-Android/*.apk \
-              --target "$GITHUB_SHA" --title "DCS Manual Collector ${tag#v}" --generate-notes
+            gh release upload "$tag" files/DCS-Manuals-Android/*.apk
           fi
