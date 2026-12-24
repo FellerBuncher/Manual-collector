@@ -111,8 +111,11 @@ class ReadingState:
         temp.replace(self.root / STATE_FILE)
 
     def set_position(self, rel: str, page, offset, pages) -> None:
-        position = self._position(page, offset, pages, time.time())
+        position = self._position(page, offset, pages, 0)
         with self._lock:
+            # Always later than the rest, even when the clock is coarse or differs between devices.
+            latest = max((p["read"] for p in self.positions.values()), default=0)
+            position["read"] = max(time.time(), latest + 0.001)
             self.positions[rel] = position
             self._save()
 

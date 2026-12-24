@@ -1,3 +1,4 @@
+from manual_collector import library
 from manual_collector.library import ReadingState, list_documents
 
 
@@ -18,7 +19,8 @@ def test_documents_in_both_layouts(tmp_path):
     assert len(list_documents(tmp_path, kneeboards=False)) == 4
 
 
-def test_state_survives_restart_and_is_global(tmp_path):
+def test_state_survives_restart_and_is_global(tmp_path, monkeypatch):
+    monkeypatch.setattr(library.time, "time", lambda: 1000.0)  # a clock that does not move
     make(tmp_path, "a.pdf", "b.pdf")
     state = ReadingState(tmp_path)
     state.set_position("a.pdf", 5, 0.25, 20)
