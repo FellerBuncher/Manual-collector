@@ -42,6 +42,21 @@ jobs:
           $p = Start-Process "dist/DCS Manual Collector.exe" -ArgumentList "--self-test" -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "The exe did not finish its self-test" }
           if ($p.ExitCode -ne 0) { throw "The exe failed with code $($p.ExitCode)" }
+      - name: Check that the exe can replace itself
+        shell: pwsh
+        timeout-minutes: 3
+        run: |
+          $dir = New-Item -ItemType Directory "$env:RUNNER_TEMP/update test"
+          $exe = "$dir/tool.exe"; $new = "$dir/tool.exe.new"
+          Copy-Item "dist/DCS Manual Collector.exe" $exe; Copy-Item $exe $new
+          Add-Content $new "marker"   # makes the new file recognisable
+          $size = (Get-Item $new).Length
+          Start-Process $exe -ArgumentList "--self-test-update", "`"$new`"" -Wait
+          foreach ($i in 1..60) { if (-not (Get-Process tool -ErrorAction SilentlyContinue)) { break }; Start-Sleep 1 }
+          if ((Test-Path $new) -or (Get-Item $exe).Length -ne $size) { throw "The exe was not replaced" }
+          $p = Start-Process $exe -ArgumentList "--self-test" -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "The replaced exe does not start" }
+          if (Test-Path "$exe.old") { throw "The old exe was left behind" }
       - uses: actions/upload-artifact@v4
         with:
           name: DCS-Manual-Collector-Windows
@@ -50,6 +65,8 @@ jobs:
 
   android:
     runs-on: ubuntu-latest
+    outputs:
+      signed: ${{ steps.build.outputs.signed }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -63,6 +80,7 @@ jobs:
         with:
           gradle-version: "8.14.3"
       - name: Build and sign the APK
+        id: build
         env:
           KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -70,6 +88,7 @@ jobs:
           export KEYSTORE_FILE="$RUNNER_TEMP/release.p12"
           if [ -n "$KEYSTORE_BASE64" ]; then
             printf %s "$KEYSTORE_BASE64" | base64 --decode --ignore-garbage > "$KEYSTORE_FILE"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "::warning::No signing key in the repository secrets: signed with a temporary key. This APK cannot be updated in place."
             export KEYSTORE_PASSWORD="$(openssl rand -hex 16)"
@@ -89,3 +108,56 @@ jobs:
           name: DCS-Manuals-Android
           path: DCS-Manuals.apk
           if-no-files-found: error
+
+  android-start:
+    needs: android
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: DCS-Manuals-Android
+      - name: Allow the emulator to use hardware acceleration
+        run: sudo chmod 666 /dev/kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          profile: pixel_tablet
+          disable-animations: true
+          script: bash tests/android_start.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-screen
+          path: screen-*.png
+          retention-days: 7
+
+  # A new version number on main becomes a release, which the installed tools then update to.
+  release:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: [test, windows, android, android-start]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+      - name: Publish the release
+        run: |
+          tag="v$(sed -n 's/^__version__ = "\(.*\)"/\1/p' manual_collector/__init__.py)"
+          if gh release view "$tag" > /dev/null 2>&1; then
+            echo "$tag was released before; raise __version__ to publish a new release"
+          elif [ "${{ needs.android.outputs.signed }}" != true ]; then
+            echo "::warning::$tag is not released: add the Android signing key first (see README)"
+          else
+            cp "files/DCS-Manual-Collector-Windows/DCS Manual Collector.exe" DCS-Manual-Collector.exe
+            gh release create "$tag" DCS-Manual-Collector.exe files/DCS-Manuals-Android/DCS-Manuals.apk \
+              --target "$GITHUB_SHA" --title "DCS Manual Collector ${tag#v}" --generate-notes
+          fi

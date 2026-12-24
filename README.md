@@ -13,9 +13,9 @@ It runs on Windows and, with a reduced set of functions, on Android tablets.
 
 ## Windows
 
-1. Open **Actions**, choose the latest successful *Windows and Android tools* run, download
-   **DCS-Manual-Collector-Windows** and unzip it. You need to be signed in to GitHub.
-2. Double-click `DCS Manual Collector.exe`. Nothing else has to be installed. The exe is not signed, so Windows
+1. Download `DCS-Manual-Collector.exe` from the
+   [latest release](https://github.com/FellerBuncher/Manual-collector/releases/latest) and put it in a folder of its own.
+2. Double-click it. Nothing else has to be installed. The exe is not signed, so Windows
    may warn the first time: choose *More info*, then *Run anyway*.
 3. **Modules**: DCS is found automatically (standalone and Steam). Installed modules are ticked; tick
    others to get their documents too.
@@ -38,9 +38,9 @@ Run it again whenever you like: only new and changed files are fetched.
 
 ## Android
 
-The app is built by GitHub: open **Actions**, choose the latest successful *Windows and Android tools* run,
-download **DCS-Manuals-Android**, unzip it and open the APK on the tablet (Android 7 or newer). Android asks
-permission to install apps from outside the Play Store.
+Download `DCS-Manuals.apk` from the
+[latest release](https://github.com/FellerBuncher/Manual-collector/releases/latest) and open it on the tablet (Android 7 or
+newer). Android asks permission to install apps from outside the Play Store.
 
 - The app asks for *access to all files*, because the library can be in any folder you choose.
 - Keep the app on screen while it downloads; Android pauses apps in the background.
@@ -74,6 +74,12 @@ change the file between syncs, the sync program decides which one wins.
 
 Shortcuts on Windows: `Ctrl+D` bookmark, `Ctrl+F` search, `Alt+Left` back, `Ctrl` with `+`/`-` zoom.
 
+## Updates
+
+Both tools look for a new release on GitHub at startup and show an **Update** button when there is one. The Windows
+tool replaces and restarts itself; Android asks you to confirm the installation. A download is only used when it
+matches the checksum GitHub publishes. You can switch the check off in the options.
+
 ## Good to know
 
 - Only pages and documents are unpacked from kneeboard archives. `.7z` and `.rar` files need the `tar` of a
@@ -82,9 +88,18 @@ Shortcuts on Windows: `Ctrl+D` bookmark, `Ctrl+F` search, `Alt+Left` back, `Ctrl
 - GitHub allows a limited number of searches per hour without an account.
 - The documents belong to their authors. Keep your library for personal use.
 
+## Making a release
+
+Raise `__version__` in `manual_collector/__init__.py` and merge to `main`. GitHub tests and builds both tools and
+publishes them. Nothing is released while the Android signing key is missing.
+
 ## Development
 
 `python -m manual_collector` starts the tool; `python -m pytest` runs the tests (needs `pytest` and `requests`).
 The search and download engine has no user interface code: `gui.py` and `reader.py` are the Windows
 window, `webapp.py` with `assets/mobile.html` is the interface inside the Android app (`android/`).
-PDF.js by Mozilla (Apache License 2.0) is included in `assets/pdfjs`.
+
+Built with Qt for Python (LGPL 3), PDF.js by Mozilla (Apache License 2.0, included in `assets/pdfjs`),
+Chaquopy (MIT) and Requests (Apache License 2.0).
+
+This is a fan project, not connected to Eagle Dynamics or to Chuck's Guides.
