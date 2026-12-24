@@ -108,7 +108,7 @@ class App:
     def options(self, body) -> dict:
         self.opts.apply(body.get("options"))
         # No DCS installation and no kneeboards on a tablet.
-        self.opts.manuals = self.opts.general_docs = False
+        self.opts.manuals = False
         self.opts.kb_userfiles = self.opts.kb_github = self.opts.kb_local = False
         self.opts.save()
         return {}

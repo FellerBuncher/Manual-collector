@@ -7,6 +7,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -18,7 +20,8 @@ from pathlib import Path, PurePosixPath
 from urllib.parse import quote
 
 from . import online, scanner
-from .models import KIND_LABEL, KNEEBOARD, Cancelled, FileRef, Item, Module, Options
+from .catalog import LANGUAGES
+from .models import GENERAL, KIND_LABEL, KNEEBOARD, Cancelled, FileRef, Item, Module, Options
 from .net import DownloadError, Http, filename_from
 
 MANIFEST = ".manual-collector.json"
@@ -72,12 +75,15 @@ def find(modules: list[Module], opts: Options, cancel: threading.Event, log: Log
     if opts.manuals_online and modules:
         log("Reading the list of official manuals on the DCS website...")
         try:
-            official = online.official_index(http)
+            official = online.official_index(http, list(LANGUAGES) if opts.all_languages else opts.languages)
             log(f"DCS website: {len(official)} aircraft manuals listed")
         except DownloadError as exc:
             log(f"DCS website: {exc}")
     if opts.general_docs:
-        items += scanner.general_documents(opts)
+        on_disk = scanner.general_documents(opts)
+        items += on_disk
+        if not on_disk or opts.manuals_online_always:
+            items += [i for i in official if i.module == GENERAL]
     progress(step := step + 1, total)
 
     for module in modules:
@@ -86,7 +92,7 @@ def find(modules: list[Module], opts: Options, cancel: threading.Event, log: Log
         on_disk = scanner.module_manuals(module, opts) if opts.manuals else []
         items += on_disk
         if not on_disk or opts.manuals_online_always:
-            items += online.official_manuals(official, module.name, opts)
+            items += [i for i in official if i.module == module.name]
         if opts.kb_local:
             items += scanner.local_kneeboards(module, opts)
         if opts.chuck:
@@ -317,9 +323,11 @@ class Collector:
             files = self._unzip(temp, target.parent)
             if not files:
                 self.log(f"{item.title}: the zip holds no kneeboard pages; it was kept as a zip")
-        if not files or self.opts.kb_keep_archive and zipfile.is_zipfile(temp):
-            if target.suffix.lower() in (".7z", ".rar") and self.opts.kb_extract:
-                self.log(f"{item.title}: {target.suffix} archives must be unpacked by hand")
+        elif item.kind == KNEEBOARD and target.suffix.lower() in (".7z", ".rar") and self.opts.kb_extract:
+            files = self._unpack_external(temp, target)
+            if not files:
+                self.log(f"{item.title}: could not unpack the {target.suffix} file; installing 7-Zip may help")
+        if not files or self.opts.kb_keep_archive and target.suffix.lower() in online.ARCHIVE_EXT:
             target = self._claim(target)
             self._put(temp, target)
             files.append(target)
@@ -355,6 +363,36 @@ class Collector:
                 files.append(target)
         return files
 
+    def _unpack_external(self, archive: Path, target: Path) -> list[Path]:
+        """Unpack .7z and .rar with a program already on the PC; empty when none can.
+
+        Everything goes to a scratch folder first, and only pages and documents leave it.
+        """
+        named = archive.with_name("pack" + target.suffix.lower())
+        shutil.copyfile(archive, named)
+        flags = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+        for n, command in enumerate(unpack_commands()):
+            work = archive.with_name(f"unpacked{n}")
+            work.mkdir()
+            try:
+                done = subprocess.run([a.format(archive=named, folder=work) for a in command],
+                                      stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                      stderr=subprocess.DEVNULL, timeout=120, creationflags=flags)
+            except (OSError, subprocess.TimeoutExpired):
+                continue
+            pages = [p for p in sorted(work.rglob("*"))
+                     if p.is_file() and not p.is_symlink() and p.suffix.lower() in SAFE_EXT]
+            if done.returncode or not any(p.suffix.lower() != ".txt" for p in pages):
+                continue
+            files = []
+            for page in pages:
+                self.http.check()
+                place = self._claim(target.parent / safe_rel(page.relative_to(work).as_posix()))
+                self._put(page, place)
+                files.append(place)
+            return files
+        return []
+
     def _shortcut(self, item: Item) -> None:
         """Leave a link to the web page of a kneeboard that could not be downloaded."""
         if not item.page or item.kind != KNEEBOARD:
@@ -366,6 +404,20 @@ class Collector:
                 f"[InternetShortcut]\nURL={item.page}\n", "utf-8")
         except OSError as exc:
             self.log(f"Could not write a shortcut for {item.title}: {exc}")
+
+
+def unpack_commands() -> list[list[str]]:
+    """Programs that may open .7z and .rar files: 7-Zip, and the tar that Windows includes."""
+    found = []
+    folders = [os.environ.get(v, "") for v in ("ProgramFiles", "ProgramFiles(x86)")]
+    seven = next((p for f in folders if f and (p := Path(f, "7-Zip", "7z.exe")).is_file()), None)
+    if seven:
+        found.append([str(seven), "x", "-y", "-p-", "-o{folder}", "{archive}"])
+    windows_tar = Path(os.environ.get("SystemRoot", ""), "System32", "tar.exe")
+    tar = str(windows_tar) if sys.platform == "win32" and windows_tar.is_file() else shutil.which("bsdtar")
+    if tar:
+        found.append([tar, "-xf", "{archive}", "-C", "{folder}"])
+    return found
 
 
 def verify(path: Path, name: str) -> None:

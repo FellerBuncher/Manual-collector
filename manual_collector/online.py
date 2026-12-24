@@ -11,14 +11,15 @@ from dataclasses import dataclass
 from html.parser import HTMLParser
 from urllib.parse import quote, unquote, urljoin, urlsplit
 
-from .catalog import BY_NAME, LANGUAGES, language_of, match_folder, mentioned
-from .models import CHUCK, KNEEBOARD, MANUAL, FileRef, Item, Options
+from .catalog import BY_NAME, language_of, match_folder, mentioned
+from .models import CHUCK, GENERAL, KNEEBOARD, MANUAL, FileRef, Item, Options
 from .net import DownloadError, Http
 from .scanner import IMAGE_EXT
 
 CHUCK_HOME = "https://chucksguides.com/"
 FILES_HOME = "https://www.digitalcombatsimulator.com/en/files/"
-DOCS_HOME = "https://www.digitalcombatsimulator.com/en/downloads/documentation/"
+DOCS_SITES = {code: f"https://www.digitalcombatsimulator.com/{code.lower()}/downloads/documentation/"
+              for code in ("EN", "DE", "FR", "ES", "IT", "CN")}
 GITHUB_API = "https://api.github.com"
 ARCHIVE_EXT = (".zip", ".7z", ".rar")
 DIRECT_EXT = ARCHIVE_EXT + (".pdf", ".png", ".jpg", ".jpeg")
@@ -37,9 +38,14 @@ class _Links(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.base = base
         self.links: list[tuple[str, str]] = []
+        self.headings: list[str] = []  # for each link, the h3 above it
+        self._heading: list[str] = []
+        self._in_heading = False
         self._open: tuple[str, list[str]] | None = None
 
     def handle_starttag(self, tag, attrs):
+        if tag == "h3":
+            self._heading, self._in_heading = [], True
         if tag != "a":
             return
         self.close_link()
@@ -53,23 +59,32 @@ class _Links(HTMLParser):
     def handle_endtag(self, tag):
         if tag == "a":
             self.close_link()
+        elif tag == "h3":
+            self._in_heading = False
 
     def handle_data(self, data):
+        if self._in_heading:
+            self._heading.append(data)
         if self._open:
             self._open[1].append(data)
 
     def close_link(self):
         if self._open:
             self.links.append((self._open[0], " ".join("".join(self._open[1]).split())))
+            self.headings.append(" ".join("".join(self._heading).split()))
             self._open = None
 
 
-def links_in(html: str, base: str) -> list[tuple[str, str]]:
+def _parse(html: str, base: str) -> _Links:
     parser = _Links(base)
     parser.feed(html)
     parser.close()
     parser.close_link()
-    return parser.links
+    return parser
+
+
+def links_in(html: str, base: str) -> list[tuple[str, str]]:
+    return _parse(html, base).links
 
 
 def _path(url: str) -> str:
@@ -118,44 +133,36 @@ def chuck_guides(http: Http, module: str, pages: dict[str, list[str]], log) -> l
 # ------------------------------------------------- official manuals (DCS website)
 
 
-def official_index(http: Http) -> list[Item]:
-    """Every aircraft manual on the public documentation pages, one Item per aircraft."""
-    entries: dict[str, str] = {}
-    for page in range(1, 31):
-        url = f"{DOCS_HOME}?PAGEN_1={page}"
-        before = len(entries)
-        try:
-            links = links_in(http.text(url), url)
-        except DownloadError:
-            if page == 1:
-                raise
-            break
-        for link, text in links:
-            if re.search(r"/downloads/documentation/[^/]+/?$", _path(link)):
-                link = link.split("?")[0].split("#")[0]
-                if len(text) > len(entries.get(link, "")) or link not in entries:
-                    entries[link] = text
-        if len(entries) == before:  # past the last page the site repeats it
-            break
-    items = []
-    for link, text in entries.items():
-        slug = _path(link).rstrip("/").rsplit("/", 1)[-1]
-        code = re.split(r"[_\s-]", slug)[-1].upper()
-        lang = code if code in LANGUAGES else language_of(slug)
-        title = text if mentioned(text) else slug
-        label = f"{title} [{lang}]" if lang else title
-        for name in sorted(mentioned(f"{text} | {slug}")):
-            items.append(Item(name, MANUAL, label, "DCS website", [FileRef(link, "")],
-                              page=link, resolve=True))
-    return items
+def official_index(http: Http, languages: list[str]) -> list[Item]:
+    """Every manual on the public documentation pages, one Item per aircraft.
 
-
-def official_manuals(index: list[Item], module: str, opts: Options) -> list[Item]:
-    def wanted(item: Item) -> bool:
-        lang = re.search(r"\[(\w+)\]$", item.title)
-        return opts.all_languages or not lang or lang.group(1) in opts.languages
-
-    return [i for i in index if i.module == module and wanted(i)]
+    Each language version of the site also lists some manuals in other languages.
+    """
+    items: dict[tuple[str, str], Item] = {}
+    for lang in [code for code in DOCS_SITES if code in languages or code == "EN"]:
+        base, seen = DOCS_SITES[lang], set()
+        for page in range(1, 31):
+            url = f"{base}?PAGEN_1={page}"
+            try:
+                parsed = _parse(http.text(url), url)
+            except DownloadError:
+                if page == 1:
+                    raise
+                break
+            fresh = [(link, heading) for (link, _), heading in zip(parsed.links, parsed.headings)
+                     if _ext(link) == ".pdf" and link not in seen]
+            if not fresh:  # past the last page the site repeats it
+                break
+            seen.update(link for link, _ in fresh)
+            for link, heading in fresh:
+                name = _path(link).rsplit("/", 1)[-1]
+                actual = language_of(name) or language_of(heading) or lang
+                for aircraft in mentioned(heading) or mentioned(name) or {GENERAL}:
+                    if actual in languages:
+                        items.setdefault((aircraft, link), Item(
+                            aircraft, MANUAL, f"{heading or name[:-4]} [{actual}]", "DCS website",
+                            [FileRef(link, name)], page=url))
+    return list(items.values())
 
 
 # --------------------------------------------------------------- DCS User Files
@@ -200,28 +207,35 @@ def userfile_kneeboards(http: Http, module: str, opts: Options, log) -> list[Ite
         return []
     wanted = _RELATED if opts.kb_related else _STRICT
     found: dict[str, Listing] = {}
+    finished: set[str] = set()
     seen: set[str] = set()
-    for page in range(1, 4):
+    for unit, page in [(u, p) for u in aircraft.unit_slugs for p in range(1, 4)]:
+        if unit in finished:
+            continue
         try:
-            entries = parse_listing(http.text(filter_url(aircraft.unit_slug, opts.kb_sort, page)), FILES_HOME)
+            entries = parse_listing(http.text(filter_url(unit, opts.kb_sort, page)), FILES_HOME)
         except DownloadError as exc:
             log(f"DCS User Files: {module}: {exc}")
-            break
+            finished.add(unit)
+            continue
         fresh = [e for e in entries if e.id not in seen]
         if not fresh:  # past the last page the site repeats it
-            break
+            finished.add(unit)
+            continue
         seen.update(e.id for e in fresh)
+        # An aircraft the site does not know gives the unfiltered list: then only trust names.
+        others = sum(bool(n) and module not in n for n in (mentioned(e.title) for e in fresh))
+        ignored = others > len(fresh) / 2
         for entry in fresh:
             named = mentioned(entry.title)
-            # Entries that name only other aircraft are mis-tagged or an ignored filter.
-            if wanted.search(entry.title) and (not named or module in named):
+            if wanted.search(entry.title) and (module in named or not named and not ignored):
                 found.setdefault(entry.id, entry)
         if len(found) >= opts.kb_max:
             break
     # Real kneeboards first, then checklists; the site's order is kept within each.
     ranked = sorted(found.values(), key=lambda e: not _STRICT.search(e.title))[: opts.kb_max]
     return [Item(module, KNEEBOARD, e.title, "DCS User Files", [FileRef(e.url, "")],
-                 pack=f"{e.title} ({e.id})", page=e.url, resolve=True) for e in ranked]
+                 pack=f"{e.title[:55].strip()} ({e.id})", page=e.url, resolve=True) for e in ranked]
 
 
 def resolve_download(http: Http, page: str, allow_external: bool) -> str:

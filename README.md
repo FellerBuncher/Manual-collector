@@ -56,7 +56,8 @@ Shortcuts on Windows: `Ctrl+D` bookmark, `Ctrl+F` search, `Alt+Left` back, `Ctrl
 
 ## Good to know
 
-- Only pages and documents are unpacked from zip files. `.7z` and `.rar` files are saved as they are.
+- Only pages and documents are unpacked from kneeboard archives. `.7z` and `.rar` files need the `tar` of a
+  recent Windows 11, or [7-Zip](https://www.7-zip.org/); without either they are saved as they are.
 - A kneeboard that has no direct download gets a shortcut to its web page instead.
 - GitHub allows a limited number of searches per hour without an account.
 - The documents belong to their authors. Keep your library for personal use.

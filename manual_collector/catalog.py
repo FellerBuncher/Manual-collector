@@ -24,7 +24,7 @@ class Aircraft:
     name: str
     aliases: tuple[str, ...]  # designations and nicknames that are safe in free text
     folders: tuple[str, ...] = ()  # extra spellings only used for exact folder names
-    unit: str = ""  # DCS User Files "unit-is-..." filter, when known to differ
+    units: tuple[str, ...] = ()  # DCS User Files "unit-is-..." filters; default: first alias
 
     @cached_property
     def _text_re(self) -> re.Pattern:
@@ -36,8 +36,8 @@ class Aircraft:
         return re.compile("|".join(_pattern(a) for a in self.aliases + self.folders), re.I)
 
     @property
-    def unit_slug(self) -> str:
-        return self.unit or self.aliases[0].lower().replace("/", "").replace(" ", "-")
+    def unit_slugs(self) -> tuple[str, ...]:
+        return self.units or (self.aliases[0].lower().replace("/", ""),)
 
     def in_text(self, text: str) -> bool:
         return bool(self._text_re.search(text))
@@ -49,29 +49,38 @@ class Aircraft:
 A = Aircraft
 CATALOG: tuple[Aircraft, ...] = (
     A("A-10A Thunderbolt II", ("A-10A",)),
-    A("A-10C Warthog", ("A-10C", "A-10C II", "A-10C 2", "Tank Killer", "Warthog")),
+    A("A-10C Warthog", ("A-10C", "A-10C II", "A-10C 2", "Tank Killer", "Warthog"),
+      units=("a-10c_ii", "a-10c")),
     A("AH-64D Apache", ("AH-64D", "AH-64", "Apache"), ("AH-64D_BLK_II",)),
     A("AJS-37 Viggen", ("AJS-37", "AJS37", "Viggen")),
     A("AV-8B Night Attack Harrier", ("AV-8B", "AV-8B N/A", "AV8BNA", "Harrier")),
-    A("Bf 109 K-4 Kurfürst", ("Bf-109K-4", "Bf-109", "Bf 109K", "Kurfürst")),
+    A("Bf 109 K-4 Kurfürst", ("Bf-109K-4", "Bf-109", "Bf 109K", "Kurfürst"),
+      units=("bf_109_k-4",)),
     A("C-101 Aviojet", ("C-101", "C-101EB", "C-101CC", "Aviojet")),
     A("C-130J Hercules", ("C-130J", "C-130", "Hercules"), ("C-130J-30",)),
     A("CH-47F Chinook", ("CH-47F", "CH-47", "Chinook"), ("CH-47Fbl1",)),
-    A("Christen Eagle II", ("Christen Eagle", "Christen Eagle II", "CEII")),
+    A("Christen Eagle II", ("Christen Eagle", "Christen Eagle II", "CEII"),
+      units=("christen_eagle_ii",)),
     A("F-4E Phantom II", ("F-4E", "F-4", "Phantom"), ("F-4E-45MC",)),
-    A("F-5E Tiger II", ("F-5E", "F-5E-3", "F-5", "Tiger II")),
+    A("F-5E Tiger II", ("F-5E", "F-5E-3", "F-5", "Tiger II"),
+      units=("f-5e", "f-5e_remastered")),
     A("F-14 Tomcat", ("F-14", "F-14A", "F-14B", "F-14A/B", "Tomcat"),
       ("F-14A-135-GR", "F-14A-135-GR-Early", "F-14BU")),
     A("F-15C Eagle", ("F-15C",)),
     A("F-15E Strike Eagle", ("F-15E", "Strike Eagle", "Mudhen"), ("F-15ESE",)),
     A("F-16C Viper", ("F-16C", "F-16", "F-16CM", "Viper"), ("F-16C_50",)),
-    A("F-86F Sabre", ("F-86F", "F-86", "Sabre"), ("F-86F Sabre",)),
+    A("F-86F Sabre", ("F-86F", "F-86"), ("F-86F Sabre",)),
+    A("F-100D Super Sabre", ("F-100D", "F-100", "Super Sabre")),
+    A("F-104 Starfighter", ("F-104", "F-104G", "Starfighter")),
     A("F/A-18C Hornet", ("F/A-18C", "F/A-18", "F-18", "F-18C", "Hornet"), ("FA-18C_hornet",)),
     A("F4U-1D Corsair", ("F4U-1D", "F4U", "Corsair")),
     A("F6F Hellcat", ("F6F", "F6F-5", "Hellcat")),
-    A("Fw 190 A-8 Anton", ("Fw-190A8", "Fw-190A", "Anton")),
-    A("Fw 190 D-9 Dora", ("Fw-190D9", "Fw-190D", "Dora")),
-    A("Hawk T.1A", ("Hawk T.1A", "Hawk T1"), ("Hawk",)),
+    A("Fw 190 A-8 Anton", ("Fw-190A8", "Fw-190A", "Anton"),
+      units=("fw_190_a-8",)),
+    A("Fw 190 D-9 Dora", ("Fw-190D9", "Fw-190D", "Dora"),
+      units=("fw_190_d-9",)),
+    A("Hawk T.1A", ("Hawk T.1A", "Hawk T1"), ("Hawk",),
+      units=("hawk_t.1a",)),
     A("I-16 Ishak", ("I-16", "Ishak")),
     A("JF-17 Thunder", ("JF-17",)),
     A("Ka-50 Black Shark", ("Ka-50", "Ka-50 3", "Ka-50 III", "Black Shark", "Blackshark")),
@@ -84,20 +93,26 @@ CATALOG: tuple[Aircraft, ...] = (
     A("MiG-15bis", ("MiG-15bis", "MiG-15")),
     A("MiG-19P Farmer", ("MiG-19P", "MiG-19")),
     A("MiG-21bis Fishbed", ("MiG-21bis", "MiG-21", "Fishbed")),
-    A("MiG-29 Fulcrum", ("MiG-29", "MiG-29A", "MiG-29S", "MiG-29G", "Fulcrum")),
-    A("Mirage F1", ("Mirage F1", "Mirage F1CE", "Mirage F1EE", "Mirage F1BE")),
-    A("Mosquito FB VI", ("Mosquito", "Mosquito FB VI", "MosquitoFBMkVI")),
-    A("OH-58D Kiowa Warrior", ("OH-58D", "OH-58", "Kiowa")),
+    A("MiG-29 Fulcrum", ("MiG-29", "MiG-29A", "MiG-29S", "MiG-29G", "Fulcrum"),
+      units=("mig-29a_fulcrum", "mig-29a", "mig-29c")),
+    A("Mirage F1", ("Mirage F1", "Mirage F1CE", "Mirage F1EE", "Mirage F1BE"),
+      units=("mirage",)),
+    A("Mosquito FB VI", ("Mosquito", "Mosquito FB VI", "MosquitoFBMkVI", "DH-98")),
+    A("OH-58D Kiowa Warrior", ("OH-58D", "OH-58", "Kiowa"),
+      units=("kiowa",)),
     A("P-47D Thunderbolt", ("P-47D", "P-47"), ("P-47D-30", "P-47D-40", "P-47D-30bl1")),
     A("P-51D Mustang", ("P-51D", "P-51", "Mustang"), ("P-51D-30-NA",)),
     A("SA-342 Gazelle", ("SA-342", "SA-342M", "SA-342L", "Gazelle"),
-      ("SA342Minigun", "SA342Mistral")),
-    A("Spitfire LF Mk IX", ("Spitfire", "Spitfire LF Mk IX"), ("SpitfireLFMkIXCW",)),
+      ("SA342Minigun", "SA342Mistral"),
+      units=("sa342",)),
+    A("Spitfire LF Mk IX", ("Spitfire", "Spitfire LF Mk IX"), ("SpitfireLFMkIXCW",),
+      units=("spitfire_lf_mk.ix",)),
     A("Su-25 Frogfoot", ("Su-25", "Su-25A")),
     A("Su-25T Frogfoot", ("Su-25T",)),
     A("Su-27 Flanker", ("Su-27",)),
     A("Su-33 Flanker-D", ("Su-33",)),
-    A("TF-51D Mustang", ("TF-51D", "TF-51")),
+    A("TF-51D Mustang", ("TF-51D", "TF-51"),
+      units=("tf-51",)),
     A("UH-1H Huey", ("UH-1H", "UH-1", "Huey")),
     A("Yak-52", ("Yak-52",)),
 )
@@ -116,7 +131,7 @@ def mentioned(text: str) -> set[str]:
 
 _LANGS = {
     "EN": ("en", "eng", "english"),
-    "DE": ("de", "ger", "german", "deutsch"),
+    "DE": ("de", "ger", "german", "deutsch", "handbuch", "flughandbuch", "kurzeinweisung", "anleitung"),
     "FR": ("fr", "french", "francais"),
     "ES": ("es", "spanish", "espanol"),
     "IT": ("it", "italian"),

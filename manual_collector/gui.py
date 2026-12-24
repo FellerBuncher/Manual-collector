@@ -514,9 +514,9 @@ class MainWindow(QMainWindow):
         lang_widget.setDisabled(every.isChecked())
         every.toggled.connect(lang_widget.setDisabled)
 
-        extract = self._check("kb_extract", "Unpack zip files",
-                              "Only images, PDFs and text files are taken out of a zip")
-        keep = self._check("kb_keep_archive", "Keep the zip after unpacking")
+        extract = self._check("kb_extract", "Unpack archives",
+                              "Only images, PDFs and text files are taken out")
+        keep = self._check("kb_keep_archive", "Keep the archive after unpacking")
         keep.setEnabled(extract.isChecked())
         extract.toggled.connect(keep.setEnabled)
 

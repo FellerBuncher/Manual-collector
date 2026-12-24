@@ -1,11 +1,12 @@
 import io
+import sys
 import threading
 import zipfile
 from pathlib import Path
 
 import pytest
 
-from manual_collector import online, scanner
+from manual_collector import collector, online, scanner
 from manual_collector.catalog import CATALOG, language_of, match_folder, mentioned
 from manual_collector.collector import Collector, check_destination, find, safe_name, safe_rel
 from manual_collector.models import CHUCK, KNEEBOARD, FileRef, Item, Module, Options
@@ -196,20 +197,32 @@ def test_chuck(opts, web):
 
 
 def test_official_manual_for_module_not_installed(opts, web):
-    opts.manuals_online, opts.general_docs = True, False
-    base = online.DOCS_HOME
-    web[f"{base}?PAGEN_1=1"] = (b'<a href="/en/downloads/documentation/dcs-huey_flight_manual_en/">DCS: UH-1H Huey Flight Manual</a>'
-                                b'<a href="/en/downloads/documentation/dcs-huey_flight_manual_de/">DCS: UH-1H Huey Handbuch</a>'
-                                b'<a href="/en/downloads/documentation/dcs-viper_early_access_manual_en/">DCS: F-16C</a>')
-    web[f"{base}?PAGEN_1=2"] = web[f"{base}?PAGEN_1=1"]
-    web[f"{base}dcs-huey_flight_manual_en/"] = b'<a href="/upload/iblock/1/DCS UH-1H Flight Manual_EN.pdf">Download</a>'
+    opts.manuals_online = True
+    base = online.DOCS_SITES["EN"]
+    card = '<h3>{}</h3><img><a href="/upload/iblock/1/{}" class="btn">Download</a>'
+    web[f"{base}?PAGEN_1=1"] = web[f"{base}?PAGEN_1=2"] = "".join((
+        card.format("DCS: UH-1H Huey Flight Manual", "DCS UH-1H Flight Manual_EN.pdf"),
+        card.format("DCS: UH-1H Flughandbuch", "DCS-UH-1H_Flight_Manual_DE.pdf"),
+        card.format("DCS: F-16C Viper", "DCS F-16C EN.pdf"),
+        card.format("DCS: NS 430 Manual", "DCS NS 430 Manual EN.pdf"))).encode()
     web["https://www.digitalcombatsimulator.com/upload/iblock/1/DCS UH-1H Flight Manual_EN.pdf"] = PDF
     items, _ = run_find(opts, [Module("UH-1H Huey")] + [m for m in scanner.scan_modules(opts) if "16" in m.name])
     online_items = [i for i in items if i.online]
-    assert [i.title for i in online_items] == ["DCS: UH-1H Huey Flight Manual [EN]"]  # F-16C is on disk
+    # The F-16C manual and general documents are on disk already; German is not chosen.
+    assert [i.title for i in online_items] == ["DCS: UH-1H Huey Flight Manual [EN]"]
     report, _ = collect(opts, online_items)
     assert not report.failed
     assert tree(opts) == ["UH-1H Huey/Official Manuals/DCS UH-1H Flight Manual_EN.pdf"]
+    opts.installs, opts.saved_games = [], []
+    items, _ = run_find(opts, [Module("UH-1H Huey")])
+    assert sorted(i.module for i in items) == ["UH-1H Huey", "_General DCS"]
+
+
+def test_userfiles_when_site_ignores_the_filter(opts, web):
+    web[online.filter_url("la-7", "downloads", 1)] = b"""<a href="/en/files/1/">F-16C kneeboard</a>
+      <a href="/en/files/2/">AH-64D kneeboard</a><a href="/en/files/3/">Nice kneeboard</a><a href="/en/files/4/">La-7 kneeboard</a>
+      <a href="/en/files/5/">Su-27 guide</a>"""
+    assert [i.title for i in online.userfile_kneeboards(Http(), "La-7", opts, print)] == ["La-7 kneeboard"]
 
 
 def test_userfiles(opts, web):
@@ -281,3 +294,17 @@ def test_destination_checks(opts):
         opts.destination = bad
         with pytest.raises(ValueError):
             check_destination(opts)
+
+
+def test_external_unpacker(opts, web, monkeypatch, tmp_path):
+    """A stand-in for 7-Zip that unpacks one page and one program."""
+    script = tmp_path / "fake.py"
+    script.write_text("import sys, pathlib\np = pathlib.Path(sys.argv[2]) / 'UH-1H'\np.mkdir()\n"
+                      "(p / '1.png').write_bytes(b'x')\n(p / 'bad.exe').write_bytes(b'x')\n")
+    monkeypatch.setattr(collector, "unpack_commands",
+                        lambda: [["no-such-program"], [sys.executable, str(script), "{archive}", "{folder}"]])
+    web["https://x/k.rar"] = b"Rar!"
+    item = Item("M", KNEEBOARD, "k", "x", [FileRef("https://x/k.rar", "k.rar")], pack="k")
+    collect(opts, [item])
+    assert tree(opts) == ["M/Kneeboards/k/UH-1H/1.png"]
+    assert collect(opts, [item])[0].unchanged == 1
