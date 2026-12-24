@@ -20,7 +20,8 @@ android {
         // Android only installs over an older or equal number, so every build counts up.
         versionCode Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")
         versionName((new File(rootDir, "../manual_collector/__init__.py").text =~ /__version__ = "([^"]+)"/)[0][1])
-        ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }
+        // Tablets use ARM; the build workflow asks for x86_64 separately, to test on an emulator.
+        ndk { abiFilters(*(System.getenv("ABIS") ?: "arm64-v8a,armeabi-v7a").split(",")) }
     }
     signingConfigs {
         release {
@@ -38,6 +39,9 @@ android {
         release {
             signingConfig System.getenv("KEYSTORE_FILE") ? signingConfigs.release : null
         }
+    }
+    packaging {
+        jniLibs { useLegacyPackaging true }  // compressed: a smaller download
     }
     lint {
         disable "ExpiredTargetSdkVersion"  // a Play Store rule; this app is installed directly

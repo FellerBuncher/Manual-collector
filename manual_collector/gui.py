@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import sys
+import tempfile
 import threading
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QObject, Qt, QThread, QTimer, QUrl, Signal
+import requests
+from PySide6.QtCore import QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
 from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPalette
+from PySide6.QtPdf import QPdfDocument
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame,
     QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QMainWindow,
@@ -964,6 +967,23 @@ class MainWindow(QMainWindow):
             event.accept()
 
 
+def self_test(icon: QIcon) -> int:
+    """0 when the parts a packaged program could be missing are there."""
+    if icon.pixmap(32).isNull() or not Path(requests.certs.where()).is_file():
+        return 2
+    with tempfile.TemporaryDirectory() as folder:
+        path = Path(folder) / "test.pdf"
+        path.write_bytes(b"%PDF-1.4\n1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj\n"
+                         b"2 0 obj<</Type/Pages/Kids[3 0 R]/Count 1>>endobj\n"
+                         b"3 0 obj<</Type/Page/Parent 2 0 R/MediaBox[0 0 200 100]>>endobj\n"
+                         b"trailer<</Root 1 0 R>>\n%%EOF")
+        doc = QPdfDocument()
+        doc.load(str(path))
+        drawn = doc.pageCount() == 1 and not doc.render(0, QSize(200, 100)).isNull()
+        doc.close()
+    return 0 if drawn else 3
+
+
 def main() -> int:
     app = QApplication(sys.argv)
     app.setApplicationName("DCS Manual Collector")
@@ -979,5 +999,5 @@ def main() -> int:
     if "--self-test" not in sys.argv and window.opts.check_updates:
         window.check_for_update(quiet=True)
     if "--self-test" in sys.argv:  # used by the build: prove that the packaged program starts
-        QTimer.singleShot(1000, lambda: app.exit(1 if icon.pixmap(32).isNull() else 0))
+        QTimer.singleShot(1000, lambda: app.exit(self_test(icon)))
     return app.exec()

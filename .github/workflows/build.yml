@@ -30,16 +30,15 @@ jobs:
           python-version: "3.12"
       - run: python -m pip install -r requirements.txt pyinstaller
       - name: Build the exe
-        run: >
-          pyinstaller --onefile --windowed --noconfirm --name "DCS Manual Collector" --paths .
-          --icon manual_collector/assets/icon.ico
-          --add-data "manual_collector/assets/*.png;manual_collector/assets"
-          manual_collector/__main__.py
+        shell: pwsh
+        run: |
+          pyinstaller --noconfirm packaging/windows.spec
+          "Size: {0:N1} MB" -f ((Get-Item dist/DCS-Manual-Collector.exe).Length / 1MB)
       - name: Check that the exe starts
         shell: pwsh
         timeout-minutes: 3
         run: |
-          $p = Start-Process "dist/DCS Manual Collector.exe" -ArgumentList "--self-test" -PassThru
+          $p = Start-Process "dist/DCS-Manual-Collector.exe" -ArgumentList "--self-test" -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "The exe did not finish its self-test" }
           if ($p.ExitCode -ne 0) { throw "The exe failed with code $($p.ExitCode)" }
       - name: Check that the exe can replace itself
@@ -48,7 +47,7 @@ jobs:
         run: |
           $dir = New-Item -ItemType Directory "$env:RUNNER_TEMP/update test"
           $exe = "$dir/tool.exe"; $new = "$dir/tool.exe.new"
-          Copy-Item "dist/DCS Manual Collector.exe" $exe; Copy-Item $exe $new
+          Copy-Item "dist/DCS-Manual-Collector.exe" $exe; Copy-Item $exe $new
           Add-Content $new "marker"   # makes the new file recognisable
           $size = (Get-Item $new).Length
           Start-Process $exe -ArgumentList "--self-test-update", "`"$new`"" -Wait
@@ -60,7 +59,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: DCS-Manual-Collector-Windows
-          path: dist/DCS Manual Collector.exe
+          path: dist/DCS-Manual-Collector.exe
           if-no-files-found: error
 
   android:
@@ -96,9 +95,13 @@ jobs:
               -alias temporary -keyalg RSA -keysize 3072 -validity 365 -dname "CN=Temporary"
           fi
           export KEYSTORE_ALIAS="$(LC_ALL=C keytool -list -v -keystore "$KEYSTORE_FILE" -storepass:env KEYSTORE_PASSWORD | sed -n 's/^Alias name: //p' | head -1)"
-          (cd android && gradle --no-daemon assembleRelease)
+          built=android/app/build/outputs/apk/release/app-release.apk
+          (cd android && ABIS=x86_64 gradle assembleRelease)
+          mkdir emulator && cp "$built" emulator/DCS-Manuals.apk
+          (cd android && gradle assembleRelease)
           rm -f "$KEYSTORE_FILE"
-          cp android/app/build/outputs/apk/release/app-release.apk DCS-Manuals.apk
+          cp "$built" DCS-Manuals.apk
+          ls -l DCS-Manuals.apk && unzip -v DCS-Manuals.apk | sort -k3 -n -r | head -30
           tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
           "$tools/apksigner" verify --print-certs DCS-Manuals.apk
           "$tools/aapt2" dump badging DCS-Manuals.apk | tee badging.txt | head -3
@@ -108,6 +111,11 @@ jobs:
           name: DCS-Manuals-Android
           path: DCS-Manuals.apk
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: emulator-build
+          path: emulator/DCS-Manuals.apk
+          retention-days: 1
 
   android-start:
     needs: android
@@ -115,9 +123,9 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v4  # the same app for the emulator's processor type
         with:
-          name: DCS-Manuals-Android
+          name: emulator-build
       - name: Allow the emulator to use hardware acceleration
         run: sudo chmod 666 /dev/kvm
       - uses: reactivecircus/android-emulator-runner@v2
@@ -157,7 +165,6 @@ jobs:
           elif [ "${{ needs.android.outputs.signed }}" != true ]; then
             echo "::warning::$tag is not released: add the Android signing key first (see README)"
           else
-            cp "files/DCS-Manual-Collector-Windows/DCS Manual Collector.exe" DCS-Manual-Collector.exe
-            gh release create "$tag" DCS-Manual-Collector.exe files/DCS-Manuals-Android/DCS-Manuals.apk \
+            gh release create "$tag" files/DCS-Manual-Collector-Windows/DCS-Manual-Collector.exe files/DCS-Manuals-Android/DCS-Manuals.apk \
               --target "$GITHUB_SHA" --title "DCS Manual Collector ${tag#v}" --generate-notes
           fi
