@@ -17,9 +17,30 @@ android {
         applicationId "nl.dcsmanuals.collector"
         minSdk 24
         targetSdk 34
-        versionCode 1
+        // Android only installs over an older or equal number, so every build counts up.
+        versionCode Integer.parseInt(System.getenv("GITHUB_RUN_NUMBER") ?: "1")
         versionName "1.0.0"
         ndk { abiFilters "arm64-v8a", "armeabi-v7a", "x86_64" }
+    }
+    signingConfigs {
+        release {
+            // Supplied by the build workflow; without them the APK stays unsigned.
+            if (System.getenv("KEYSTORE_FILE")) {
+                storeFile new File(System.getenv("KEYSTORE_FILE"))
+                storeType "PKCS12"
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEYSTORE_ALIAS")
+                keyPassword System.getenv("KEYSTORE_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release {
+            signingConfig System.getenv("KEYSTORE_FILE") ? signingConfigs.release : null
+        }
+    }
+    lint {
+        disable "ExpiredTargetSdkVersion"  // a Play Store rule; this app is installed directly
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17

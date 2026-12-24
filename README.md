@@ -44,8 +44,27 @@ permission to install apps from outside the Play Store.
 
 - The app asks for *access to all files*, because the library can be in any folder you choose.
 - Keep the app on screen while it downloads; Android pauses apps in the background.
-- Each build has its own signature. To install a newer one, uninstall the old one first. The library
-  folder, with your bookmarks, is not removed.
+- Newer versions install over older ones once the repository has a signing key (below). Without one, every build
+  has a temporary signature and the old app must be uninstalled first. The library folder, with your
+  bookmarks, is not removed.
+
+### Signing key (once)
+
+1. Open PowerShell on Windows and run this. It asks for a password, and copies the key to the clipboard.
+
+   ```powershell
+   $pw = Read-Host "Choose a password" -AsSecureString
+   $file = "$HOME\DCS-Manuals-key.pfx"
+   $cert = New-SelfSignedCertificate -Type Custom -Subject "CN=DCS Manuals" -KeyAlgorithm RSA -KeyLength 3072 -KeyExportPolicy Exportable -NotAfter (Get-Date).AddYears(30) -CertStoreLocation Cert:\CurrentUser\My
+   Export-PfxCertificate -Cert $cert -FilePath $file -Password $pw
+   Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)"
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes($file)) | Set-Clipboard
+   ```
+
+2. On GitHub, open the repository's **Settings > Secrets and variables > Actions** and add two repository secrets:
+   `ANDROID_KEYSTORE_BASE64` (paste the clipboard) and `ANDROID_KEYSTORE_PASSWORD` (the password).
+3. Keep `DCS-Manuals-key.pfx` and the password somewhere safe, and never put them in the repository.
+   With a different key, the app has to be uninstalled before it can be updated.
 
 ## Reading
 

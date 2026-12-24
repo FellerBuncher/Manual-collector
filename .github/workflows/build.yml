@@ -62,10 +62,30 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: "8.14.3"
-      - run: gradle --no-daemon assembleDebug
-        working-directory: android
+      - name: Build and sign the APK
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          export KEYSTORE_FILE="$RUNNER_TEMP/release.p12"
+          if [ -n "$KEYSTORE_BASE64" ]; then
+            printf %s "$KEYSTORE_BASE64" | base64 --decode --ignore-garbage > "$KEYSTORE_FILE"
+          else
+            echo "::warning::No signing key in the repository secrets: signed with a temporary key. This APK cannot be updated in place."
+            export KEYSTORE_PASSWORD="$(openssl rand -hex 16)"
+            keytool -genkeypair -keystore "$KEYSTORE_FILE" -storetype PKCS12 -storepass:env KEYSTORE_PASSWORD \
+              -alias temporary -keyalg RSA -keysize 3072 -validity 365 -dname "CN=Temporary"
+          fi
+          export KEYSTORE_ALIAS="$(LC_ALL=C keytool -list -v -keystore "$KEYSTORE_FILE" -storepass:env KEYSTORE_PASSWORD | sed -n 's/^Alias name: //p' | head -1)"
+          (cd android && gradle --no-daemon assembleRelease)
+          rm -f "$KEYSTORE_FILE"
+          cp android/app/build/outputs/apk/release/app-release.apk DCS-Manuals.apk
+          tools="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -1)"
+          "$tools/apksigner" verify --print-certs DCS-Manuals.apk
+          "$tools/aapt2" dump badging DCS-Manuals.apk | tee badging.txt | head -3
+          ! grep -q application-debuggable badging.txt
       - uses: actions/upload-artifact@v4
         with:
           name: DCS-Manuals-Android
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          path: DCS-Manuals.apk
           if-no-files-found: error
