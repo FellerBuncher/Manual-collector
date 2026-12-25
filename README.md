@@ -44,6 +44,9 @@ newer). Android asks permission to install apps from outside the Play Store. If 
 compatible, use `DCS-Manuals-32bit.apk` instead.
 
 - The app asks for *access to all files*, because the library can be in any folder you choose.
+- **SD card**: on Android 11 and newer the library goes on the SD card when there is one. A library that is already on
+  the tablet stays there; choose *Options > Change folder > SD card* to switch. Older Android versions do not let apps
+  write freely to SD cards, so there the library stays on the tablet.
 - Keep the app on screen while it downloads; Android pauses apps in the background.
 - Newer versions install over older ones once the repository has a signing key (below). Without one, every build
   has a temporary signature and the old app must be uninstalled first. The library folder, with your

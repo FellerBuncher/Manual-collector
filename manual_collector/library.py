@@ -77,6 +77,7 @@ class ReadingState:
     def __init__(self, root: str | Path):
         self.root = Path(root)
         self._lock = threading.Lock()
+        self.unreadable = False  # there may be a state file, but it cannot be read now
         self.positions: dict[str, dict] = {}
         self.bookmarks: list[dict] = []
         path = self.root / STATE_FILE
@@ -90,6 +91,8 @@ class ReadingState:
                      **self._place(b["page"], b["offset"]), "created": _number(b["created"], 0, 1e12)})
         except FileNotFoundError:
             pass
+        except OSError:
+            self.unreadable = True
         except (ValueError, KeyError, TypeError, AttributeError):
             # Damaged: start over, but never throw away what may be repairable.
             path.replace(path.with_name(f".reading.damaged-{int(time.time())}.json"))
@@ -104,6 +107,8 @@ class ReadingState:
                 "read": _number(read, 0, 1e12)}
 
     def _save(self) -> None:
+        if self.unreadable:
+            raise ValueError("The reading positions in this library cannot be read; allow access to files.")
         self.root.mkdir(parents=True, exist_ok=True)
         temp = self.root / (STATE_FILE + ".tmp")
         temp.write_text(json.dumps({"positions": self.positions, "bookmarks": self.bookmarks},

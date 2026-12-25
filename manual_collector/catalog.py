@@ -25,6 +25,7 @@ class Aircraft:
     aliases: tuple[str, ...]  # designations and nicknames that are safe in free text
     folders: tuple[str, ...] = ()  # extra spellings only used for exact folder names
     units: tuple[str, ...] = ()  # DCS User Files "unit-is-..." filters; default: first alias
+    released: bool = True
 
     @cached_property
     def _text_re(self) -> re.Pattern:
@@ -74,7 +75,7 @@ CATALOG: tuple[Aircraft, ...] = (
     A("F-104 Starfighter", ("F-104", "F-104G", "Starfighter")),
     A("F/A-18C Hornet", ("F/A-18C", "F/A-18", "F-18", "F-18C", "Hornet"), ("FA-18C_hornet",)),
     A("F4U-1D Corsair", ("F4U-1D", "F4U", "Corsair")),
-    A("F6F Hellcat", ("F6F", "F6F-5", "Hellcat")),
+    A("F6F Hellcat", ("F6F", "F6F-5", "Hellcat"), released=False),
     A("Fw 190 A-8 Anton", ("Fw-190A8", "Fw-190A", "Anton"),
       units=("fw_190_a-8",)),
     A("Fw 190 D-9 Dora", ("Fw-190D9", "Fw-190D", "Dora"),

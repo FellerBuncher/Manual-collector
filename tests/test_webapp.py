@@ -94,3 +94,63 @@ def test_reading_and_ranges(client, tmp_path):
     assert client("library")[1]["bookmarks"] == []
     assert "javascript" in client.session.get(f"{base}pdfjs/pdf.min.mjs", timeout=10).headers["Content-Type"]
     assert client.session.get(f"{base}pdfjs/none.mjs", timeout=10).status_code == 404
+
+
+@pytest.fixture
+def tablet(tmp_path, monkeypatch):
+    monkeypatch.setenv("XDG_CONFIG_HOME", str(tmp_path / "cfg"))
+    monkeypatch.setenv("APPDATA", str(tmp_path / "cfg"))
+    internal, card = tmp_path / "internal", tmp_path / "card"
+    card.mkdir()
+
+    def start(cards=True, access=True):
+        return webapp.App(str(internal / webapp.LIBRARY), str(internal), [str(card)] if cards else [], access)
+
+    return start, internal / webapp.LIBRARY, card / webapp.LIBRARY
+
+
+def test_sd_card_is_the_default(tablet):
+    start, _internal, card = tablet
+    app = start(access=False)
+    assert app.opts.destination == str(card)
+    assert [name for name, _ in app.dirs({})["places"]] == ["Tablet", "SD card"]
+
+
+def test_card_inserted_later_is_used_once(tablet):
+    start, internal, card = tablet
+    start(cards=False).options({})
+    assert start(access=False).opts.destination == str(internal)  # cannot tell yet whether it is empty
+    assert start().opts.destination == str(card)
+    start().options({"options": {"destination": str(internal)}})
+    assert start().opts.destination == str(internal)  # the user's own choice stays
+
+
+def test_library_on_the_tablet_is_kept(tablet):
+    start, internal, _card = tablet
+    start(cards=False).options({})
+    (internal / "A").mkdir(parents=True)
+    (internal / "A" / "a.pdf").write_bytes(b"%PDF")
+    assert start().opts.destination == str(internal)
+
+
+def test_removed_card_does_not_cost_bookmarks(tablet, monkeypatch):
+    start, _internal, card = tablet
+    app = start()
+    app.bookmark({"file": "a.pdf", "page": 1, "offset": 0, "name": "one"})
+    card.rename(card.with_name("away"))
+    monkeypatch.setattr(webapp.App, "card_missing", lambda self: not card.exists())
+    app = start()
+    assert app.library({})["cardMissing"] and app.library({})["bookmarks"] == []
+    with pytest.raises(ValueError, match="SD card"):
+        app.collect({})
+    card.with_name("away").rename(card)
+    app.bookmark({"file": "a.pdf", "page": 2, "offset": 0, "name": "two"})
+    assert [b["name"] for b in start().library({})["bookmarks"]] == ["one", "two"]
+
+
+def test_missing_card_is_recognised(tablet):
+    app = tablet[0]()
+    app.opts.destination = "/storage/0000-FFFF/Documents/DCS Library"
+    assert app.card_missing()
+    app.opts.destination = "/storage/emulated/0/Documents/DCS Library"
+    assert not app.card_missing()

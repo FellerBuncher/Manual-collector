@@ -95,7 +95,7 @@ nav h1{display:none}nav button{flex:1;text-align:center;padding:6px 2px;font-siz
 <div id="rbody"><aside id="rpanel" hidden><h3>Bookmarks</h3><div id="rmarks"></div><h3>Contents</h3><div id="rtoc"></div></aside><div id="view" tabindex="0"><div id="sheets"></div></div></div></div>
 <dialog id="namer" aria-label="Bookmark"><h3 id="ntitle"></h3><input type="search" id="nname" aria-label="Name" maxlength="200">
 <div class="tools"><button id="nok" class="primary">Save</button><button id="ncancel">Cancel</button></div></dialog>
-<dialog id="picker" aria-label="Choose a folder"><h3>Choose a folder</h3><small id="cur"></small><div id="dirs"></div>
+<dialog id="picker" aria-label="Choose a folder"><h3>Choose a folder</h3><div class="tools" id="places"></div><small id="cur"></small><div id="dirs"></div>
 <label><input type="search" id="sub" value="DCS Library" aria-label="New folder name" placeholder="New folder inside (optional)"></label>
 <div class="tools"><button id="pok" class="primary">Use this folder</button><button id="pcancel">Cancel</button></div></dialog>
 <script>
@@ -134,7 +134,7 @@ const stem=f=>f.split('/').pop().replace(/\.pdf$/i,'');
 const fileButton=(text,sub,onclick,p={})=>el('button',{className:'file',onclick,...p},text,...(sub?[el('small',{},sub)]:[]));
 let marks=[];
 const loadLibrary=guard(async()=>{const d=await api('library');files=d.files;root=d.root;marks=d.bookmarks;
-  $('lhint').textContent=files.length?'Tap a manual to read on where you left off.':A&&!A.hasStorage()?'To open a library that is already on this tablet, allow access to files.':'No manuals yet. Tick aircraft on the Aircraft page, then press Find.';
+  $('lhint').textContent=d.cardMissing?'Your library is on an SD card that is not in the tablet. Insert the card and open this page again.':files.length?'Tap a manual to read on where you left off.':A&&!A.hasStorage()?'To open a library that is already on this tablet, allow access to files.':'No manuals yet. Tick aircraft on the Aircraft page, then press Find.';
   if(!files.length&&A&&!A.hasStorage())$('lhint').append(el('button',{onclick:()=>A.requestStorage()},'Allow access'));
   const by=new Map(files.map(f=>[f.rel,f])),rec=d.recent.filter(f=>by.has(f)).slice(0,3);
   $('recent').replaceChildren(...rec.map((f,n)=>el('button',{className:n?'':'primary',onclick:()=>openDoc(f)},(n?'':'Continue: ')+stem(f))));
@@ -255,7 +255,8 @@ const start=(name,body)=>guard(async()=>{
   if(name==='collect'&&A&&!A.hasStorage()){say('Allow access to files so the library can be saved, then press Collect again.');A.requestStorage();return}
   await api(name,{options:O,...body()});say('Working...');if(name==='collect')go('results');busy=name;buttons();poll()});
 async function browse(path){const d=await api('dirs',null,'?path='+encodeURIComponent(path));cur=d.path;$('cur').textContent=cur;
-  $('dirs').replaceChildren(...(cur!==d.home&&cur!==d.parent?[el('button',{className:'file',onclick:guard(()=>browse(d.parent))},'\u2191 Up')]:[]),
+  $('places').replaceChildren(...(d.places.length>1?d.places.map(([n,p])=>el('button',{className:(cur+'/').startsWith(p+'/')?'primary':'',onclick:guard(()=>browse(p))},n)):[]));
+  $('dirs').replaceChildren(...(d.places.every(p=>p[1]!==cur)&&cur!==d.parent?[el('button',{className:'file',onclick:guard(()=>browse(d.parent))},'\u2191 Up')]:[]),
     ...d.dirs.map(n=>el('button',{className:'file',onclick:guard(()=>browse(cur+'/'+n))},n)))}
 $('pick').onclick=guard(async()=>{if(A&&!A.hasStorage()){say('Allow access to files first, then choose the folder.');A.requestStorage();return}
   const p=O.destination.split('/');$('sub').value=p.pop();await browse(p.join('/')||'/');$('picker').showModal()});
@@ -270,7 +271,7 @@ document.querySelectorAll('nav [data-tab]').forEach(b=>b.onclick=()=>go(b.datase
 (async()=>{const d=await api('init');O=d.options;kinds=d.kinds;theme();$('dest').textContent=O.destination;
   $('modules').append(...d.modules.map(m=>{const c=el('input',{type:'checkbox',checked:O.selected.includes(m),onchange(){
     O.selected=O.selected.filter(x=>x!==m);if(c.checked)O.selected.push(m);buttons();clearTimeout(save.t);save.t=setTimeout(save,400)}});
-    const l=el('label',{},c,m);l.dataset.t=m;return l}));
+    const l=el('label',{},c,d.unreleased.includes(m)?m+' (not released yet)':m);l.dataset.t=m;return l}));
   $('langs').append(...d.languages.map(g=>{const c=el('input',{type:'checkbox',checked:O.languages.includes(g),onchange(){
     O.languages=O.languages.filter(x=>x!==g);if(c.checked)O.languages.push(g);save()}});return el('label',{},c,g)}));
   document.querySelectorAll('[data-o]').forEach(e=>{const k=e.dataset.o;e.type==='checkbox'?e.checked=O[k]:e.value=O[k];

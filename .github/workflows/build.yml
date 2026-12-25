@@ -135,6 +135,7 @@ jobs:
           api-level: 34
           arch: x86_64
           profile: pixel_tablet
+          sdcard-path-or-size: 512M
           disable-animations: true
           script: bash tests/android_start.sh
       - uses: actions/upload-artifact@v4

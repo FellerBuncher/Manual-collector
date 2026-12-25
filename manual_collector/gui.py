@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
 )
 
 from . import __version__, scanner, updater
-from .catalog import LANGUAGES
+from .catalog import BY_NAME, LANGUAGES
 from .collector import Collector, check_destination, find, item_dir
 from .library import ReadingState, list_documents, progress_text
 from .models import KIND_LABEL, Cancelled, Item, Module, Options
@@ -645,7 +645,10 @@ class MainWindow(QMainWindow):
         self.module_tree.blockSignals(True)
         self.module_tree.clear()
         for module in scanner.scan_modules(self.opts):
-            item = QTreeWidgetItem([module.name, "Installed" if module.installed else "Not installed"])
+            aircraft = BY_NAME.get(module.name)
+            status = ("Installed" if module.installed else "Not installed" if not aircraft or aircraft.released
+                      else "Not released yet")
+            item = QTreeWidgetItem([module.name, status])
             item.setData(0, ROLE, module)
             item.setToolTip(0, "\n".join(map(str, module.folders)))
             item.setCheckState(0, before.get(module.name, CHECKED if module.installed else UNCHECKED))

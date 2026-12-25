@@ -27,15 +27,21 @@ from .library import ReadingState, list_documents, progress_text, resolve
 from .models import KIND_LABEL, Cancelled, Item, Module, Options
 from .net import DownloadError, Http
 
+LIBRARY = "Documents/DCS Library"
+
 
 class App:
-    def __init__(self, default_destination: str = "", storage_root: str = ""):
+    def __init__(self, default_destination: str = "", storage_root: str = "", cards: list[str] | None = None,
+                 access: bool = True):
+        """`cards` are the roots of SD cards; `access` tells whether files can be read already."""
         self.token = secrets.token_urlsafe(24)
         self.storage_root = storage_root or str(Path.home())
         self.opts = Options.load()
         if default_destination and not Options.path().exists():
             self.opts.destination = default_destination
-        self.reading = ReadingState(self.opts.destination)
+        self.cards = cards or []
+        self._prefer_card(default_destination, access)
+        self._load_reading()
         self.lock = threading.Lock()
         self.cancel = threading.Event()
         self.busy = ""
@@ -48,21 +54,42 @@ class App:
         self.newer: updater.Update | None = None
         self.apk = ""  # downloaded update, ready to install
 
+    def _prefer_card(self, internal: str, access: bool) -> None:
+        """Make the SD card the library's place, once, unless there is a library elsewhere already."""
+        if not self.cards or self.opts.sd_card_seen or self.opts.destination != internal:
+            return
+        if Options.path().exists() and (not access or list_documents(internal)):
+            return
+        self.opts.destination = str(Path(self.cards[0]) / LIBRARY)
+        self.opts.sd_card_seen = True
+        self.opts.save()
+
+    def card_missing(self) -> bool:
+        """The library is on an SD card that is not in the tablet."""
+        parts = Path(self.opts.destination).parts
+        return (parts[:2] == ("/", "storage") and len(parts) > 2 and parts[2] not in ("emulated", "self")
+                and not Path(*parts[:3]).is_dir())
+
+    def _load_reading(self) -> None:
+        self.reading = ReadingState(self.opts.destination)
+        self.reread = self.card_missing() or self.reading.unreadable
+
     # -- what the page asks for
 
     def init(self, _query) -> dict:
-        return {"modules": list(BY_NAME), "options": asdict(self.opts), "languages": LANGUAGES,
+        return {"modules": list(BY_NAME),
+                "unreleased": [a.name for a in BY_NAME.values() if not a.released], "options": asdict(self.opts), "languages": LANGUAGES,
                 "kinds": KIND_LABEL, "version": __version__}
 
     def _reading(self) -> ReadingState:
-        """Reading state of the current library; reread when the folder has changed."""
-        if self.reading.root != Path(self.opts.destination):
-            self.reading = ReadingState(self.opts.destination)
+        """Reading state of the current library; reread when the folder has changed or was out of reach."""
+        if self.reread or self.reading.root != Path(self.opts.destination):
+            self._load_reading()
         return self.reading
 
     def reload(self, _body) -> dict:
         """Read positions again, after file access was granted or a sync tool changed them."""
-        self.reading = ReadingState(self.opts.destination)
+        self._load_reading()
         return {}
 
     def state(self, query) -> dict:
@@ -78,7 +105,7 @@ class App:
     def library(self, _query) -> dict:
         reading = self._reading()
         docs = list_documents(self.opts.destination, kneeboards=False)
-        return {"root": self.opts.destination, "recent": reading.recent(),
+        return {"root": self.opts.destination, "cardMissing": self.card_missing(), "recent": reading.recent(),
                 "files": [{"rel": d.rel, "group": d.group, "kind": d.kind, "title": d.title,
                            "place": reading.positions.get(d.rel),
                            "progress": progress_text(reading.positions.get(d.rel))} for d in docs],
@@ -108,7 +135,9 @@ class App:
                            key=str.lower)
         except OSError:
             names = []
-        return {"path": str(path), "parent": str(path.parent), "dirs": names, "home": self.storage_root}
+        places = [["Tablet", self.storage_root]] + [
+            [f"SD card {n}" if len(self.cards) > 1 else "SD card", card] for n, card in enumerate(self.cards, 1)]
+        return {"path": str(path), "parent": str(path.parent), "dirs": names, "places": places}
 
     def update(self, _body) -> dict:
         """Is there a newer release? Remembers it for `get_update`."""
@@ -159,6 +188,9 @@ class App:
     def collect(self, body) -> dict:
         self.options(body)
         check_destination(self.opts)
+        if self.card_missing():
+            raise ValueError("The library is on an SD card that is not in the tablet. Insert it, or choose "
+                             "another folder on the Options page.")
         chosen = {n: self.items[n] for n in body.get("ids", [])
                   if isinstance(n, int) and 0 <= n < len(self.items)}
         ids = {id(item): n for n, item in chosen.items()}
@@ -314,11 +346,14 @@ def serve(app: App) -> str:
 _running = ""
 
 
-def start_android(files_dir: str, cache_dir: str, storage: str) -> str:
-    """Called by MainActivity; returns the same address when the activity is recreated."""
+def start_android(files_dir: str, cache_dir: str, storage: str, cards: str = "", access: bool = False) -> str:
+    """Called by MainActivity; returns the same address when the activity is recreated.
+
+    `cards`: roots of the SD cards this app can write to, one per line.
+    """
     global _running
     if not _running:
         os.environ["XDG_CONFIG_HOME"] = files_dir
         os.environ["TMPDIR"] = cache_dir
-        _running = serve(App(f"{storage}/Documents/DCS Library", storage))
+        _running = serve(App(f"{storage}/{LIBRARY}", storage, cards.split(), access))
     return _running
