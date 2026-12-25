@@ -11,13 +11,14 @@ import sys
 import zipfile
 from pathlib import Path
 
+# (Chaquopy itself needs pdb, and with it bdb, cmd, code and codeop, at the start of the app.)
 # Development tools, servers and clients for other protocols, and support for other systems.
 UNUSED = """
     __phello__ _aix_support _bootsubprocess _osx_support _pyio _sqlite3 _testbuffer _testcapi _testclinic
     _testimportmultiple _testinternalcapi _testmultiphase _tkinter _xxsubinterpreters _xxtestfuzz aifc antigravity
-    asynchat asyncio _asyncio asyncore audioop bdb cProfile cgi cgitb chunk cmd code codeop colorsys crypt curses
+    asynchat asyncio _asyncio asyncore audioop cProfile cgi cgitb chunk colorsys crypt curses
     dbm distutils doctest ensurepip filecmp fileinput formatter ftplib idlelib imaplib imghdr lib2to3 mailbox
-    mailcap modulefinder msilib nntplib nturl2path optparse ossaudiodev pdb pickletools pipes poplib profile pstats
+    mailcap modulefinder msilib nntplib nturl2path optparse ossaudiodev pickletools pipes poplib profile pstats
     pty pyclbr pydoc pydoc_data rlcompleter sched shelve smtpd smtplib sndhdr spwd sqlite3 sunau symtable tabnanny
     telnetlib test this timeit tkinter tomllib trace tracemalloc tty turtle turtledemo unittest uu venv wave
     webbrowser wsgiref xdrlib xmlrpc xxlimited xxlimited_35 xxsubtype zipapp
