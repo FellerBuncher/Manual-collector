@@ -26,6 +26,7 @@ from .collector import Collector, check_destination, find, refresh_index
 from .library import ReadingState, delete_documents, list_documents, progress_text, resolve
 from .models import KIND_LABEL, Cancelled, Item, Module, Options
 from .net import DownloadError, Http
+from .news import News, library_aircraft
 
 LIBRARY = "Documents/DCS Library"
 
@@ -48,9 +49,12 @@ class App:
         self.progress = [0, 0]
         self.log: list[str] = []
         self.items: list[Item] = []
+        self.unticked: set[int] = set()  # in `items`, at first
         self.version = 0  # grows when `items` is replaced
         self.status: dict[int, str] = {}
         self.summary = ""
+        self.news = News(self.opts.destination)
+        self.auto_check = True  # until the user cancels one
         self.newer: updater.Update | None = None
         self.apk = ""  # downloaded update, ready to install
 
@@ -97,9 +101,12 @@ class App:
         reply = {"busy": self.busy, "progress": self.progress, "log": self.log[since:],
                  "logSize": len(self.log), "status": dict(self.status), "version": self.version,
                  "summary": self.summary, "apk": self.apk}
+        news = self._news()
+        reply["news"] = {"text": news.text(), "lines": news.lines(), "ready": sum(not e.other for e in news.entries),
+                         "size": sum(e.item.size for e in news.entries if not e.other)}
         if version != self.version:
             reply["items"] = [{"id": n, "module": i.module, "kind": i.kind, "title": i.title,
-                               "source": i.source, "size": i.size} for n, i in enumerate(self.items)]
+                               "source": i.source, "size": i.size, "off": n in self.unticked} for n, i in enumerate(self.items)]
         return reply
 
     def library(self, _query) -> dict:
@@ -139,7 +146,7 @@ class App:
         if not isinstance(files, list) or not all(isinstance(f, str) for f in files):
             raise ValueError("Choose at least one manual to delete.")
         with self.lock:  # also keeps a new task from starting meanwhile
-            if self.busy:
+            if self.busy not in ("", "check"):  # a check only reads
                 raise ValueError("Wait until the current task is finished, then delete.")
             root = Path(self.opts.destination)
             failed = delete_documents(root, files)
@@ -204,11 +211,58 @@ class App:
         def job() -> None:
             items = find(modules, self.opts, self.cancel, self.add_log, self.set_progress)
             with self.lock:
-                self.items, self.status = items, {}
-                self.version += 1
+                self._set_items(items)
             self.summary = f"{len(items)} documents found"
 
         return self._start("find", job)
+
+    def _set_items(self, items: list[Item]) -> None:
+        self.items, self.status, self.unticked = items, {}, set()
+        self.version += 1
+
+    def _news(self) -> News:
+        if self.news.library != self.opts.destination:
+            self.news = News(self.opts.destination)
+        return self.news
+
+    def check(self, body) -> dict:
+        """Look for new and updated manuals; with `auto` only when it is time to."""
+        if body.get("auto"):
+            if self.busy or not self.auto_check or self.card_missing() or not self._news().due(self.opts):
+                return {"started": False}
+        elif self.card_missing():
+            raise ValueError("The library is on an SD card that is not in the tablet.")
+        names = library_aircraft(self.opts.destination) | set(self.opts.selected)
+        modules = [Module(n) for n in BY_NAME if n in names]
+        if not modules:
+            raise ValueError("Tick or collect at least one aircraft first.")
+        news = self._news()
+
+        def job() -> None:
+            try:
+                self.summary = news.check(modules, self.opts, self.cancel, self.add_log, self.set_progress)
+            except Cancelled:
+                self.auto_check = False
+                raise
+            except DownloadError as exc:
+                self.summary = f"Could not look for new manuals: {exc}"
+
+        return {"started": True, **self._start("check", job)}
+
+    def show_news(self, _body) -> dict:
+        """Put what the check found on the Results page."""
+        with self.lock:
+            if self.busy:
+                raise ValueError("Still working on the previous task.")
+            entries = self._news().entries
+            self._set_items([e.item for e in entries])
+            self.status = {n: e.state for n, e in enumerate(entries)}
+            self.unticked = {n for n, e in enumerate(entries) if e.other}
+        return {}
+
+    def dismiss(self, _body) -> dict:
+        self._news().dismiss()
+        return {}
 
     def collect(self, body) -> dict:
         self.options(body)
@@ -226,6 +280,7 @@ class App:
             report = Collector(self.opts, self.cancel, self.add_log, self.set_progress,
                                lambda item, text: self.status.__setitem__(ids[id(item)], text)
                                ).run(list(chosen.values()))
+            self._news().settle(report.done)
             self.summary = (f"{'Cancelled: ' if report.cancelled else ''}{report.new} collected, "
                             f"{report.unchanged} already up to date, {len(report.failed)} failed")
 
@@ -265,7 +320,7 @@ class App:
 
 
 GET = ("init", "state", "library", "dirs")
-POST = ("options", "find", "collect", "stop", "reload", "position", "bookmark", "rename", "unmark", "delete",
+POST = ("options", "find", "collect", "stop", "reload", "position", "bookmark", "rename", "unmark", "delete", "check", "show_news", "dismiss",
         "update", "get_update")
 
 

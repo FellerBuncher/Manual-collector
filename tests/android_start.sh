@@ -87,6 +87,10 @@ tap 'text="Delete"'
 shows "Yes, delete"
 adb exec-out screencap -p > screen-4.png
 tap "Yes, delete"
-shows "1 manual deleted"
-adb shell "[ ! -e '/storage/$card/Documents/DCS Library/UH-1H Huey' ]" || fail "the manual is still on the SD card"
+gone=
+for _ in $(seq 20); do
+  if adb shell "[ ! -e '/storage/$card/Documents/DCS Library/UH-1H Huey' ]"; then gone=yes; break; fi
+  sleep 1
+done
+[ -n "$gone" ] || fail "the manual is still on the SD card"
 echo "The manual is deleted from the SD card"

@@ -6,6 +6,7 @@ import sys
 import tempfile
 import threading
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 
 import requests
@@ -24,6 +25,7 @@ from .collector import Collector, check_destination, find, item_dir, refresh_ind
 from .library import ReadingState, delete_documents, list_documents, progress_text
 from .models import KIND_LABEL, Cancelled, Item, Module, Options
 from .net import Http
+from .news import News, library_aircraft
 from .reader import PdfDocument, ReaderPage
 
 ROLE = Qt.ItemDataRole.UserRole
@@ -185,6 +187,9 @@ class MainWindow(QMainWindow):
         self.worker: Worker | None = None
         self.closing = False
         self.busy = False
+        self.checking = False  # busy with a check for new manuals, which only reads
+        self.auto_check = True  # until the user cancels one
+        self.news = News(opts.destination)
         self.update: updater.Update | None = None
         self.update_worker: Worker | None = None
         self.rows: dict[int, QTreeWidgetItem] = {}
@@ -263,6 +268,15 @@ class MainWindow(QMainWindow):
 
     def _library_page(self) -> QWidget:
         page, box = self._page("Library", "Double-click a document to read on where you left off.")
+        self.news_box = QFrame(objectName="bar")
+        news = QVBoxLayout(self.news_box)
+        self.news_text, self.news_lines = label(""), label("", "dim", wrap=True)
+        self.news_get = button("Download", self.download_news, name="primary")
+        self.news_show = button("Show", self.show_news, "See the list first, and choose")
+        self.news_dismiss = button("Dismiss", self.dismiss_news)
+        news.addLayout(row(self.news_text, None, self.news_get, self.news_show, self.news_dismiss))
+        news.addWidget(self.news_lines)
+        box.addWidget(self.news_box)
         self.recent_box = QHBoxLayout()
         box.addLayout(self.recent_box)
         self.library_filter = QLineEdit(placeholderText="Filter documents", clearButtonEnabled=True)
@@ -275,12 +289,14 @@ class MainWindow(QMainWindow):
         self.library_count = label("", "dim")
         self.delete_button = button("Delete...", self.delete_documents,
                                     "Delete the selected documents, or everything of a selected aircraft (Del)")
+        self.check_button = button("Check for new manuals", self.check_manuals,
+                                   "Look for new and updated manuals of your aircraft now")
         self.library_tree.itemSelectionChanged.connect(
             lambda: self.delete_button.setEnabled(bool(self.library_tree.selectedItems())))
         self.delete_button.setEnabled(False)
         QShortcut(QKeySequence.StandardKey.Delete, self.library_tree, self.delete_documents,
                   context=Qt.ShortcutContext.WidgetShortcut)
-        box.addLayout(row(self.delete_button, self.library_count, None))
+        box.addLayout(row(self.delete_button, self.library_count, None, self.check_button))
         self.documents: list = []
         self.reading: ReadingState | None = None
         return page
@@ -311,8 +327,11 @@ class MainWindow(QMainWindow):
                 self.reading = None
                 self.add_log(f"Reading positions could not be loaded: {exc}")
         self.documents = list_documents(root) if self.reading else []
+        if self.news.library != text:
+            self.news = News(text)
         self.show_library()
         self.show_bookmarks()
+        self.draw_news()
 
     def show_library(self) -> None:
         positions = self.reading.positions if self.reading else {}
@@ -388,7 +407,7 @@ class MainWindow(QMainWindow):
         chosen = self._selected_documents()
         if not chosen or not self.reading:
             return
-        if self.busy:
+        if self.busy and not self.checking:
             QMessageBox.information(self, "Busy", "Wait until the current task is finished, then delete.")
             return
         root, size = self.reading.root, 0
@@ -644,6 +663,8 @@ class MainWindow(QMainWindow):
             "Downloads",
             row(label("Largest item"), self._spin("max_mb", 10, 5000, " MB"), None),
             self._check("check_updates", "Look for a new version of this tool at startup"),
+            row(label("New manuals"), self._combo("check_manuals", [
+                ("Check once a day", "daily"), ("Check once a week", "weekly"), ("Only when I ask", "never")]), None),
             row(label("At the same time"), self._spin("parallel", 1, 6), None),
         ), 2, 1)
         grid.setColumnStretch(0, 1)
@@ -809,28 +830,31 @@ class MainWindow(QMainWindow):
 
     # ------------------------------------------------------------------- jobs
 
-    def _set_busy(self, busy: bool) -> None:
+    def _set_busy(self, busy: bool, lock: bool = True) -> None:
+        """`lock`: the task depends on the settings, so they cannot be changed meanwhile."""
         self.busy = busy
         self.cancel_button.setVisible(busy)
         self.bar.setVisible(busy)
         self.find_button.setEnabled(not busy)
         for i in (MODULES, OPTIONS):
-            self.pages.widget(i).setEnabled(not busy)
+            self.pages.widget(i).setEnabled(not (busy and lock))
         self.dest.setEnabled(not busy)
+        for b in (self.check_button, self.news_get, self.news_show, self.news_dismiss):
+            b.setEnabled(not busy)
         self._count_items()
 
-    def _start(self, job, done) -> None:
+    def _start(self, job, done, failed=None, lock: bool = True) -> None:
         self.save_options()
         self.worker = Worker(job, self)
         self.worker.log.connect(self.add_log)
         self.worker.progress.connect(self._progress)
         self.worker.status.connect(self._item_status)
         self.worker.result.connect(done)
-        self.worker.failed.connect(self._failed)
+        self.worker.failed.connect(failed or self._failed)
         self.worker.finished.connect(self._finished)
         self.cancel_button.setEnabled(True)
         self.bar.setRange(0, 0)
-        self._set_busy(True)
+        self._set_busy(True, lock)
         self.worker.start()
 
     def _progress(self, done: int, total: int) -> None:
@@ -845,6 +869,7 @@ class MainWindow(QMainWindow):
 
     def _finished(self) -> None:
         self.worker = None
+        self.checking = False
         self._set_busy(False)
         self.update_button.setEnabled(True)
         if self.closing:
@@ -882,6 +907,8 @@ class MainWindow(QMainWindow):
                                         w.status.emit).run(items), self.show_report)
 
     def show_report(self, report) -> None:
+        self.news.settle(report.done)
+        self.draw_news()
         text = f"{report.new} collected, {report.unchanged} already up to date, {len(report.failed)} failed"
         self.add_log(("Cancelled: " if report.cancelled else "Finished: ") + text)
         if self.opts.open_when_done and not report.cancelled and not self.closing:
@@ -969,6 +996,68 @@ class MainWindow(QMainWindow):
         else:
             path = Path(item.files[0].src)
             QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent if item.pack else path)))
+
+    # ------------------------------------------------------------- new manuals
+
+    def draw_news(self) -> None:
+        text, ready = self.news.text(), [e.item for e in self.news.entries if not e.other]
+        self.news_box.setVisible(bool(text))
+        self.news_text.setText(text[:1].upper() + text[1:])
+        self.news_lines.setText("\n".join(self.news.lines()))
+        size = sum(i.size for i in ready)
+        self.news_get.setText(f"Download {len(ready)}" + (f" ({human(size)})" if size else ""))
+        self.news_get.setVisible(bool(ready))
+
+    def check_if_due(self) -> None:
+        """At startup, and every hour for those who leave the tool open."""
+        self.read_options()
+        if self.auto_check and not self.busy and not self.closing and self.news.due(self.opts):
+            self.check_manuals(quiet=True)
+
+    def check_manuals(self, quiet: bool = False) -> None:
+        self.read_options()
+        rows = {i.data(0, ROLE).name: i.data(0, ROLE) for i in self._module_rows()}
+        names = library_aircraft(self.opts.destination) | {m.name for m in self.chosen_modules()}
+        modules, opts, news = [rows.get(n, Module(n)) for n in sorted(names)], replace(self.opts), self.news
+        if not modules:
+            QMessageBox.information(self, "Nothing to check", "Tick or collect at least one module first.")
+            return
+
+        def done(text: str) -> None:
+            self.add_log(text)
+            self.draw_news()
+            if not quiet:
+                if news.entries:
+                    self.show_page(LIBRARY)
+                else:
+                    QMessageBox.information(self, "New manuals", text)
+
+        def failed(text: str) -> None:
+            if not text:
+                self.auto_check = False
+            self.add_log(f"Could not look for new manuals: {text}" if text else "Cancelled")
+            if text and not quiet and not self.closing:
+                QMessageBox.warning(self, "Could not look for new manuals", text)
+
+        self.add_log("Looking for new and updated manuals...")
+        self.checking = True
+        self._start(lambda w: news.check(modules, opts, w.cancel, w.log.emit, w.progress.emit), done, failed, lock=False)
+
+    def show_news(self) -> None:
+        entries = self.news.entries
+        self.show_results([e.item for e in entries])
+        for e in entries:
+            self._item_status(e.item, e.state)
+            if e.other:
+                self.rows[id(e.item)].setCheckState(0, UNCHECKED)
+
+    def download_news(self) -> None:
+        self.show_news()
+        self.start_collect()
+
+    def dismiss_news(self) -> None:
+        self.news.dismiss()
+        self.draw_news()
 
     # ---------------------------------------------------------------- updates
 
@@ -1087,6 +1176,11 @@ def main() -> int:
         return 0
     if "--self-test" not in sys.argv and window.opts.check_updates:
         window.check_for_update(quiet=True)
+    if "--self-test" not in sys.argv:
+        hourly = QTimer(window, interval=3_600_000)
+        hourly.timeout.connect(window.check_if_due)
+        hourly.start()
+        QTimer.singleShot(1500, window.check_if_due)
     if "--self-test" in sys.argv:  # used by the build: prove that the packaged program starts
         QTimer.singleShot(1000, lambda: app.exit(run_self_test(icon)))
     return app.exec()

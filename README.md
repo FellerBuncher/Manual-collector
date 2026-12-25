@@ -78,6 +78,14 @@ change the file between syncs, the sync program decides which one wins.
 
 Shortcuts on Windows: `Ctrl+D` bookmark, `Ctrl+F` search, `Alt+Left` back, `Ctrl` with `+`/`-` zoom.
 
+## New and updated manuals
+
+Once a day, at startup or while the tool is open, it looks at Chuck's Guides and the DCS website for the aircraft you
+ticked or have in your library. When something is new or updated, the **Library** page says so, with buttons to download
+it, look at the list first, or dismiss it. Nothing is downloaded by itself. It also mentions a first Chuck's Guide for an
+aircraft you do not have. **Check for new manuals** on the Library page checks at once; the options change the automatic
+check to weekly or off. Kneeboards are not part of this check.
+
 ## Deleting manuals
 
 In the **Library**, choose **Delete** at a manual, or **Delete all** for an aircraft (on Windows: select documents or an

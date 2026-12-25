@@ -91,6 +91,7 @@ class Options:
     write_index: bool = True
     open_when_done: bool = False
     check_updates: bool = True
+    check_manuals: str = "daily"  # daily | weekly | never
     sd_card_seen: bool = False  # Android: the SD card was made the default once; later choices are kept
     theme: str = "dark"  # dark | light
 
