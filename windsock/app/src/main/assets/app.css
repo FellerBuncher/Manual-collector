@@ -66,6 +66,9 @@ p.note { color: var(--soft); font-size: 14px; margin: 8px 0; }
 .chart .hit { fill: transparent; } .chart g.on .hit { fill: var(--unknown-bg); }
 .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 14px; } .facts span { display: block; color: var(--soft); font-size: 14px; } .facts b { font-size: 19px; font-weight: 600; }
 
+.to { width: 18px; height: 18px; vertical-align: -3px; margin-right: 6px; } .to path { fill: var(--act); }
+.me { pointer-events: none; } .me svg { width: 60px; height: 60px; overflow: visible; } .me circle { fill: #0a5a7c; stroke: #fff; stroke-width: 3; } .me .cone { fill: #0a5a7c; opacity: .4; transform-origin: 30px 30px; }
+
 .sun b { font-size: 30px; line-height: 1.2; font-variant-numeric: tabular-nums; }
 
 .spot h3 { font-size: 18px; } .spot .meta { color: var(--soft); font-size: 14px; margin-bottom: 6px; } .spot .flag { color: var(--stop); font-weight: 600; } .spot p + p { margin-top: 6px; }
@@ -90,4 +93,4 @@ label.check { display: flex; gap: 12px; align-items: center; min-height: 48px; m
   .pane { position: static; } #map { display: block; position: relative; grid-column: 2; grid-row: 1; } .pane:not(#map) { grid-column: 1; grid-row: 1; }
   nav [data-tab=map] { display: none; } .chip { max-width: none; }
 }
-@media (prefers-reduced-motion: no-preference) { .sock { transition: transform .5s ease-out; } }
+@media (prefers-reduced-motion: no-preference) { .sock { transition: transform .5s ease-out; } .turns, .to, .cone { transition: transform .15s linear; } }

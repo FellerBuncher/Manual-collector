@@ -1,4 +1,4 @@
-import { bearing, compass, distance } from "./geo.js";
+import { bearing, compass, distance, side } from "./geo.js";
 import { sunAt, sunDay } from "./sun.js";
 import { CLASSES, DRONES } from "./drones.js";
 import { CHECKED, COUNTRIES, officialMap, ruleCountry, rulesFor } from "./rules.js";
@@ -16,7 +16,7 @@ const store = { get(k, d) { try { return JSON.parse(localStorage.getItem(k)) ?? 
 let settings = { drone: null, a2: false, purpose: "fun", unit: "ms", country: "auto", ...store.get("settings", {}) };
 let mySpots = store.get("spots", []), tab = "now", point = null, gps = null, pinned = false, run = 0, loadedAt = 0, waiting = null;
 // Every part is { state: "loading" | "ok" | "error", value, savedAt, error }.
-let data = {};
+let data = {}, gpsMarker = null, gpsArrow = null;
 const value = k => data[k]?.state === "ok" ? data[k].value : null;
 const drone = () => settings.drone || { name: "No drone chosen", cls: "none", grams: 900, camera: true, wind: 10 };
 
@@ -105,8 +105,8 @@ function load(p) {
 
 // ---- location
 
-function onLocation(lat, lon, accuracy) {
-  gps = { lat, lon, accuracy };
+function onLocation(lat, lon, accuracy, altitude = null) {
+  gps = { lat, lon, accuracy, altitude };
   clearTimeout(waiting);
   drawGps();
   if (pinned) return;
@@ -123,6 +123,31 @@ function locate() {
   else navigator.geolocation?.watchPosition(p => onLocation(p.coords.latitude, p.coords.longitude, p.coords.accuracy), () => locationProblem("Location is not available"));
   clearTimeout(waiting);
   waiting = setTimeout(() => locationProblem("Still searching. You can also tap the map."), 25000);
+}
+
+// ---- compass
+
+// `turn` keeps counting past 360, so that the dial never spins the long way round.
+let heading = null, turn = 0, roughCompass = false;
+const facing = () => pinned ? null : heading; // someone looking at another place does not stand there
+
+function onHeading(deg, rough) {
+  turn += ((deg - turn) % 360 + 540) % 360 - 180;
+  const first = heading === null || roughCompass !== rough;
+  heading = deg; roughCompass = rough;
+  if (first && point) render();
+  turnAll();
+}
+
+/** Turns what is on screen without drawing it again: the compass reports several times a second. */
+function turnAll() {
+  const h = facing(), dial = document.querySelector(".turns");
+  if (dial) dial.style.transform = `rotate(${h === null ? 0 : -turn}deg)`;
+  document.querySelectorAll("[data-bearing]").forEach(e => { e.style.transform = `rotate(${Number(e.dataset.bearing) - (h === null ? 0 : turn)}deg)`; });
+  const w = document.querySelector("[data-from]"), at = $("heading");
+  if (w) w.textContent = h === null ? "" : `You face ${compass(h)}. The wind comes from ${side(Number(w.dataset.from), h)}.`;
+  if (at) at.textContent = heading === null ? "no compass" : `${compass(heading)}, ${Math.round(heading) % 360}°`;
+  if (gpsArrow) { gpsArrow.style.display = heading === null ? "none" : ""; gpsArrow.style.transform = `rotate(${turn}deg)`; }
 }
 
 // ---- results
@@ -146,9 +171,9 @@ function sock(dir, wind) {
     svg += `<path class="seg ${i < bands ? "sock-on" : "sock-off"}" d="M${100 - w0} ${y0}H${100 + w0}L${100 + w1} ${y1}H${100 - w1}Z"/>`;
   }
   const marks = Array.from({ length: 36 }, (_, i) => `<path class="dial" stroke-width="${i % 9 ? 1.5 : 3}" d="M100 14v${i % 9 ? 6 : 10}" transform="rotate(${i * 10} 100 100)"/>`).join("");
-  return `<svg viewBox="0 0 200 200" role="img" aria-label="Wind from the ${compass(dir)}, blowing towards the ${compass(dir + 180)}">${marks}
+  return `<svg viewBox="0 0 200 200" role="img" aria-label="Wind from the ${compass(dir)}, blowing towards the ${compass(dir + 180)}">${facing() === null ? "" : `<path class="pole" d="M100 12l-7 -11h14z"/>`}<g class="turns" style="transform-origin:100px 100px">${marks}
     <text x="100" y="41">N</text><text x="166" y="105">E</text><text x="100" y="172">S</text><text x="34" y="105">W</text>
-    <g class="sock" style="transform-origin:100px 100px;transform:rotate(${dir}deg)">${svg}<circle class="pole" cx="100" cy="64" r="4"/></g></svg>`;
+    <g class="sock" style="transform-origin:100px 100px;transform:rotate(${dir}deg)">${svg}<circle class="pole" cx="100" cy="64" r="4"/></g></g></svg>`;
 }
 
 function windChart(hours, now) {
@@ -189,6 +214,7 @@ function renderNow() {
     const row = (name, v, d) => v == null ? "" : `<tr><td>${name}</td><td>${speed(v, settings.unit)}</td><td>${d == null ? "" : compass(d)}</td></tr>`;
     html += `<div class="card"><div class="wind">${sock(w.dir, w.wind)}<div><div class="big">${speed(w.wind, settings.unit)} <small>${unit}</small></div><p>from the ${compass(w.dir)}</p>
       <table class="heights"><tr><th>Height</th><th>${unit}</th><th>From</th></tr>${row("120 m", w.wind120, w.dir120)}${row("80 m", w.wind80)}${row("10 m", w.wind, w.dir)}${row("Gusts", w.gust)}</table></div></div>
+      <p data-from="${w.dir}"></p>${roughCompass && facing() !== null ? `<p class="note">The compass is not precise. Move the device in a figure of eight, away from metal.</p>` : ""}
       ${windTip(w) ? `<p style="margin-top:12px">${windTip(w)}</p>` : ""}${saved("weather") ? `<p class="note">${saved("weather")}</p>` : ""}</div>`;
   } else if (data.weather?.state === "error") html += `<div class="card"><b>No wind forecast</b><p class="note">${esc(data.weather.error)}.</p><button class="btn" data-act="reload">Try again</button></div>`;
 
@@ -206,7 +232,7 @@ function renderNow() {
       <div><span>Temperature</span><b>${w.temp == null ? "–" : Math.round(w.temp) + " °C"}</b></div><div><span>Visibility</span><b>${w.visibility == null ? "–" : howFar(w.visibility)}</b></div>
       <div><span>Satellite reception</span><b>${value("kp") == null ? "not checked" : value("kp") >= 5 ? "disturbed" : "normal"}</b></div></div>`;
   }
-  html += `<h2>Your position</h2><div class="card"><b>${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}</b><p class="note">Give this to the emergency services or a finder if you lose the drone.</p><button class="btn plain" data-act="share">Share position</button></div>
+  html += `<h2>Your position</h2><div class="card"><b>${point.lat.toFixed(5)}, ${point.lon.toFixed(5)}</b>${pinned || !gps ? "" : `<div class="facts" style="margin-top:12px"><div><span>GPS accuracy</span><b>${Math.round(gps.accuracy)} m</b></div><div><span>Above sea level</span><b>${gps.altitude == null ? "–" : Math.round(gps.altitude) + " m"}</b></div><div><span>You face</span><b id="heading"></b></div></div>`}<p class="note">Give this to the emergency services or a finder if you lose the drone.</p><button class="btn plain" data-act="share">Share position</button></div>
     <p class="note">Advice only, not a flight clearance. The pilot decides and stays responsible. Weather: <button class="link" data-url="https://open-meteo.com/">Open-Meteo.com</button> Map: <button class="link" data-url="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</button></p>`;
   $("now").innerHTML = html;
 }
@@ -248,7 +274,7 @@ function lightTip(s) {
 
 function renderSpots() {
   const list = value("spots"), state = data.spots?.state;
-  const card = (s, i, mine) => { const flag = spotFlag(s), d = distance([point.lat, point.lon], s.at); return `<article class="card spot"><h3>${esc(s.name)}</h3><p class="meta">${esc(s.label)}, ${howFar(d)} to the ${compass(bearing([point.lat, point.lon], s.at))}</p>
+  const card = (s, i, mine) => { const flag = spotFlag(s), d = distance([point.lat, point.lon], s.at); return `<article class="card spot"><h3>${esc(s.name)}</h3><p class="meta"><svg class="to" data-bearing="${bearing([point.lat, point.lon], s.at).toFixed(1)}" viewBox="0 0 20 20" aria-hidden="true"><path d="M10 1l6 17l-6 -4l-6 4z"/></svg>${esc(s.label)}, ${howFar(d)} to the ${compass(bearing([point.lat, point.lon], s.at))}</p>
     ${flag ? `<p class="flag">${esc(flag)}</p>` : ""}<p>${esc(s.tip)}</p><p class="note">${lightTip(s)}</p>
     <div class="acts"><button class="link" data-check="${s.at}">Check this spot</button><button class="link" data-url="geo:${s.at}?q=${s.at}">Navigate</button><button class="link" data-url="https://commons.wikimedia.org/w/index.php?ns6=1&search=nearcoord:1km,${s.at}">Photos nearby</button>${mine ? `<button class="link" data-forget="${i}">Delete</button>` : ""}</div></article>`; };
   if (!point) { $("spots").innerHTML = `<div class="card">Choose a place first.</div>`; return; }
@@ -275,7 +301,7 @@ function render() {
   }
   // Leave the part that is being used alone: redrawing would lose the scroll position.
   ({ now: renderNow, rules: renderRules, spots: renderSpots, list: renderList, map() {} })[tab]();
-  drawMap();
+  drawMap(); turnAll();
 }
 
 function show(t) {
@@ -297,7 +323,17 @@ const popup = (title, text) => { const e = document.createElement("div"), b = do
 const ZONE = { forbidden: "#c4161f", permission: "#c4161f", height: "#b27400", conditions: "#b27400", free: "#14693a" };
 let drawn = {};
 
-function drawGps() { layers.gps.clearLayers(); if (gps) L.circleMarker([gps.lat, gps.lon], { radius: 7, color: "#fff", weight: 3, fillColor: "#0a5a7c", fillOpacity: 1 }).addTo(layers.gps); }
+function drawGps() {
+  if (!gps) return;
+  if (!gpsMarker) {
+    const icon = document.createElement("div");
+    icon.innerHTML = `<svg viewBox="0 0 60 60"><path class="cone" d="M30 30L15 3Q30 -4 45 3Z"/><circle cx="30" cy="30" r="8"/></svg>`;
+    gpsArrow = icon.querySelector(".cone");
+    gpsMarker = L.marker([gps.lat, gps.lon], { icon: L.divIcon({ className: "me", html: icon, iconSize: [60, 60] }), interactive: false, keyboard: false }).addTo(layers.gps);
+  }
+  gpsMarker.setLatLng([gps.lat, gps.lon]);
+  turnAll();
+}
 function drawPoint(move) {
   layers.point.clearLayers();
   const at = [point.lat, point.lon], r = country() && rulesFor(country(), drone(), settings);
@@ -419,7 +455,7 @@ $("recentre").onclick = locate;
 
 // Called by the Android side.
 window.windsock = {
-  onLocation, onLocationProblem: locationProblem,
+  onLocation, onHeading, onLocationProblem: locationProblem,
   onUpdate(state, version) {
     const bar = $("update");
     bar.hidden = !["ready", "none", "failed", "downloading"].includes(state);

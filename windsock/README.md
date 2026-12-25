@@ -4,8 +4,8 @@ An Android app for drone pilots, for phone and tablet. It looks at where you are
 
 | Screen | What it shows |
 |---|---|
-| **Now** | One verdict with the reasons, wind and gusts against your drone's limit, wind at 10, 80 and 120 m, sunrise and sunset, the best time to fly |
-| **Map** | Official zones, hazards and film spots. Tap anywhere to check that place |
+| **Now** | One verdict with the reasons, wind and gusts against your drone's limit, wind at 10, 80 and 120 m, sunrise and sunset, the best time to fly. The wind dial turns with the device's compass |
+| **Map** | Official zones, hazards and film spots, with your GPS position and the way you face. Tap anywhere to check that place |
 | **Rules** | The rules for your drone class in this country, and the local ones: zones, nature areas, municipality, landowner |
 | **Film** | Film spots within 10 km with a tip for the shot and the evening light, plus your own saved spots |
 | **Pilot** | What to have with you, what to think about, and a pre-flight checklist |

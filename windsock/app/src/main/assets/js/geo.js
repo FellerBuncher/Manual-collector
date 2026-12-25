@@ -17,6 +17,10 @@ export function bearing(a, b) {
 const POINTS = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE", "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"];
 export const compass = deg => POINTS[Math.round(((deg % 360) + 360) % 360 / 22.5) % 16];
 
+const SIDES = ["ahead of you", "ahead, to your right", "your right", "behind, to your right", "behind you", "behind, to your left", "your left", "ahead, to your left"];
+/** A direction in words, for someone who faces `heading`. */
+export const side = (deg, heading) => SIDES[Math.round((((deg - heading) % 360) + 360) % 360 / 45) % 8];
+
 // Metres east and north of p: flat, which is accurate enough within a few tens of kilometres.
 const local = (p, q) => [(q[1] - p[1]) * rad * R * Math.cos(p[0] * rad), (q[0] - p[0]) * rad * R];
 

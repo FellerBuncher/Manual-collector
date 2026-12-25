@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 const J = "../app/src/main/assets/js/";
-const { distance, bearing, compass, nearestOnLine, inRing } = await import(J + "geo.js");
+const { distance, bearing, compass, side, nearestOnLine, inRing } = await import(J + "geo.js");
 const { sunAt, sunDay, isNight } = await import(J + "sun.js");
 const { rulesFor, ruleCountry } = await import(J + "rules.js");
 const { parseZones, zonesAt: at, findZoneLink, condition } = await import(J + "zones.js");
@@ -17,6 +17,7 @@ test("geometry", () => {
   assert.ok(Math.abs(distance([52, 5], [53, 5]) - 111195) < 100);
   assert.equal(Math.round(bearing([52, 5], [52, 6])), 90);
   assert.equal(compass(225), "SW"); assert.equal(compass(359), "N");
+  assert.equal(side(270, 0), "your left"); assert.equal(side(10, 350), "ahead of you"); assert.equal(side(0, 180), "behind you"); assert.equal(side(45, 0), "ahead, to your right");
   const n = nearestOnLine([52, 5], [[52.001, 4.99], [52.001, 5.01]]);
   assert.ok(Math.abs(n.d - 111.2) < 1);
   assert.equal(nearestOnLine([52, 5], [null, null]).at, null);

@@ -7,9 +7,15 @@ import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Insets;
+import android.hardware.GeomagneticField;
+import android.hardware.Sensor;
+import android.hardware.SensorEvent;
+import android.hardware.SensorEventListener;
+import android.hardware.SensorManager;
 import android.location.Location;
 import android.location.LocationListener;
 import android.location.LocationManager;
+import android.location.altitude.AltitudeConverter;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -30,13 +36,17 @@ import java.util.List;
 import java.util.Locale;
 
 /** Shows the app's page and gives it what a page cannot do by itself: location, other apps and updates. */
-public class MainActivity extends Activity implements LocationListener {
+public class MainActivity extends Activity implements LocationListener, SensorEventListener {
 
     static volatile boolean visible;
 
     private WebView web;
     private LocationManager locations;
     private Location best;
+    private SensorManager sensors;
+    private float declination, lastHeading = -1;
+    private long lastTurn;
+    private boolean rough;
     private boolean wantsLocation;
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -44,6 +54,7 @@ public class MainActivity extends Activity implements LocationListener {
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
         locations = getSystemService(LocationManager.class);
+        sensors = getSystemService(SensorManager.class);
         Net net = new Net(getApplicationContext());
         web = new WebView(this);
         web.setBackgroundColor(getColor(R.color.background));
@@ -142,7 +153,59 @@ public class MainActivity extends Activity implements LocationListener {
             return;
         }
         best = l;
-        call("onLocation", l.getLatitude(), l.getLongitude(), l.hasAccuracy() ? l.getAccuracy() : 1000f);
+        declination = new GeomagneticField((float) l.getLatitude(), (float) l.getLongitude(),
+                (float) l.getAltitude(), System.currentTimeMillis()).getDeclination();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE && l.hasAltitude()) {
+            new Thread(() -> { // reads a height model from storage
+                Location sea = new Location(l);
+                try {
+                    new AltitudeConverter().addMslAltitudeToLocation(getApplicationContext(), sea);
+                } catch (IOException | RuntimeException e) {
+                    // Then without a height.
+                }
+                report(l, sea.hasMslAltitude() ? sea.getMslAltitudeMeters() : null);
+            }).start();
+        } else {
+            report(l, null); // plain GPS height is off by tens of metres from sea level, so it is left out
+        }
+    }
+
+    private void report(Location l, Double seaLevel) {
+        call("onLocation", l.getLatitude(), l.getLongitude(), l.hasAccuracy() ? l.getAccuracy() : 1000f, seaLevel);
+    }
+
+    // ---- compass
+
+    private void startCompass() {
+        Sensor sensor = sensors.getDefaultSensor(Sensor.TYPE_ROTATION_VECTOR);
+        if (sensor != null) {
+            sensors.registerListener(this, sensor, SensorManager.SENSOR_DELAY_UI);
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    public void onSensorChanged(SensorEvent event) {
+        long now = System.currentTimeMillis();
+        if (now - lastTurn < 120) {
+            return;
+        }
+        float[] r = new float[9];
+        SensorManager.getRotationMatrixFromVector(r, event.values);
+        float heading = Compass.heading(r, getWindowManager().getDefaultDisplay().getRotation()) + declination;
+        heading = (heading % 360 + 360) % 360;
+        float change = Math.abs((heading - lastHeading + 540) % 360 - 180);
+        if (lastHeading >= 0 && change < 1.5f) {
+            return;
+        }
+        lastTurn = now;
+        lastHeading = heading;
+        call("onHeading", heading, rough);
+    }
+
+    @Override
+    public void onAccuracyChanged(Sensor sensor, int accuracy) {
+        rough = accuracy <= SensorManager.SENSOR_STATUS_ACCURACY_LOW;
     }
 
     @Override
@@ -165,6 +228,7 @@ public class MainActivity extends Activity implements LocationListener {
     protected void onStart() {
         super.onStart();
         visible = true;
+        startCompass();
         if (wantsLocation && allowed(Manifest.permission.ACCESS_COARSE_LOCATION)) {
             listen();
         }
@@ -177,6 +241,7 @@ public class MainActivity extends Activity implements LocationListener {
         super.onStop();
         visible = false;
         locations.removeUpdates(this);
+        sensors.unregisterListener(this);
         // Nobody is looking now: the best moment to put a downloaded update in place.
         if (!isChangingConfigurations() && Updater.silent(this)) {
             new Thread(() -> {
@@ -218,6 +283,7 @@ public class MainActivity extends Activity implements LocationListener {
         /** The page has started: tell it about an update that arrived before it was there. */
         @JavascriptInterface
         public void ready() {
+            lastHeading = -1; // send the next direction, however small the turn
             MainActivity.this.checkUpdate(false);
         }
 

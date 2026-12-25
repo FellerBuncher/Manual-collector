@@ -67,6 +67,17 @@ await check("a spot can be checked and saved", {}, async ({ page, verdict }) => 
   await verdict(); await page.click("[data-tab=spots]"); await page.click("[data-act=save]"); await page.fill("#p-name", "Secret field"); await page.click("dialog [value=spot]"); await page.waitForSelector("#spots >> text=Secret field");
   await page.click("[data-check]"); await verdict(); assert.match(await page.textContent("#place-sub"), /Picked on the map/);
 });
+await check("GPS and compass", {}, async ({ page, verdict, shot }) => {
+  await verdict(); assert.doesNotMatch(await page.textContent("#now"), /You face [NESW]/);
+  const turn = () => page.evaluate(() => document.querySelector(".turns").style.transform);
+  await page.evaluate(() => { windsock.onLocation(52.0907, 5.1214, 4, 12.4); windsock.onHeading(350, false); });
+  assert.match(await page.textContent("#now"), /You face N\. The wind comes from behind, to your left/); assert.equal(await turn(), "rotate(10deg)");
+  await page.evaluate(() => windsock.onHeading(325, true)); assert.equal(await turn(), "rotate(35deg)"); assert.match(await page.textContent("#now"), /figure of eight/); assert.equal(await page.textContent("#heading"), "NW, 325°");
+  await page.evaluate(() => { windsock.onHeading(355, false); windsock.onHeading(5, false); }); assert.equal(await turn(), "rotate(-5deg)"); // past north the short way
+  await page.evaluate(() => windsock.onHeading(300, false)); await page.clock.runFor(1000); await shot("phone-compass");
+  await page.click("[data-tab=map]"); await page.clock.runFor(1000); await shot("phone-map");
+  await page.click("[data-tab=spots]"); await page.click("[data-check]"); await verdict(); assert.doesNotMatch(await page.textContent("#now"), /You face [NESW]/); assert.equal(await turn(), "rotate(0deg)");
+});
 await check("no-fly zone", { zones: [zone("Z", "Airport zone", "PROHIBITED", AT[1], AT[0], 2000)] }, async ({ page, verdict, shot }) => { assert.equal(await verdict(), "Do not fly here now"); assert.match(await page.textContent(".verdict"), /No-fly zone/); await page.click("[data-tab=map]"); await page.clock.runFor(1000); await shot("phone-zone"); });
 await check("too much wind", { gust: 14 }, async ({ page, verdict }) => { assert.equal(await verdict(), "Do not fly here now"); assert.match(await page.textContent(".verdict"), /Too much wind/); });
 await check("heavy old drone in town", { drone: { name: "Phantom 4", cls: "none", grams: 1388, camera: true, wind: 10 } }, async ({ page, verdict }) => { assert.equal(await verdict(), "Do not fly here now"); assert.match(await page.textContent("#now"), /Too close to buildings/); });
