@@ -17,7 +17,7 @@ import tempfile
 import threading
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from urllib.parse import parse_qs, urlsplit
 
 from . import __version__, updater
@@ -66,7 +66,7 @@ class App:
 
     def card_missing(self) -> bool:
         """The library is on an SD card that is not in the tablet."""
-        parts = Path(self.opts.destination).parts
+        parts = PurePosixPath(self.opts.destination).parts
         return (parts[:2] == ("/", "storage") and len(parts) > 2 and parts[2] not in ("emulated", "self")
                 and not Path(*parts[:3]).is_dir())
 
