@@ -42,7 +42,10 @@ android {
         }
     }
     packaging {
-        jniLibs { useLegacyPackaging true }  // compressed: a smaller download
+        jniLibs {
+            useLegacyPackaging true  // compressed: a smaller download
+            excludes += "**/libsqlite3_python.so"  // a database the app does not use
+        }
     }
     lint {
         disable "ExpiredTargetSdkVersion"  // a Play Store rule; this app is installed directly
@@ -50,6 +53,19 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// Leave out the parts of Python that the app does not use.
+tasks.configureEach { task ->
+    if (task.name == "mergeReleaseAssets") {
+        def script = new File(rootDir, "../packaging/trim_android.py").path
+        task.inputs.file(script)
+        task.doLast {
+            def result = ["python3", script, "${task.outputDir.get().asFile}/chaquopy"].execute()
+            result.waitForProcessOutput(System.out, System.err)
+            if (result.exitValue() != 0) throw new GradleException("trim_android.py failed")
+        }
     }
 }
 

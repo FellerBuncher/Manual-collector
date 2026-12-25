@@ -41,6 +41,8 @@ jobs:
           $p = Start-Process "dist/DCS-Manual-Collector.exe" -ArgumentList "--self-test" -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); throw "The exe did not finish its self-test" }
           if ($p.ExitCode -ne 0) { throw "The exe failed with code $($p.ExitCode)" }
+          "Started, tested and closed in {0:N1} s" -f ($p.ExitTime - $p.StartTime).TotalSeconds
+          if (Get-ChildItem $env:TEMP -Filter "_MEI*") { throw "Unpacked files were left behind" }
       - name: Check that the exe can replace itself
         shell: pwsh
         timeout-minutes: 3
