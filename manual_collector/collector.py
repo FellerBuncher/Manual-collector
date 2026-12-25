@@ -58,7 +58,14 @@ def item_dir(item: Item, opts: Options) -> Path:
 
 
 def find(modules: list[Module], opts: Options, cancel: threading.Event, log: Log,
-         progress: Callable[[int, int], None]) -> list[Item]:
+         progress: Callable[[int, int], None], problems: list[str] | None = None) -> list[Item]:
+    """`problems` receives a line for every source that could not be read."""
+    problems = [] if problems is None else problems
+
+    def trouble(text: str) -> None:
+        problems.append(text)
+        log(text)
+
     http = Http(cancel)
     items: list[Item] = []
     total, step = len(modules) + 2, 0
@@ -70,7 +77,7 @@ def find(modules: list[Module], opts: Options, cancel: threading.Event, log: Log
             pages = online.chuck_pages(http)
             log(f"Chuck's Guides: guides listed for {len(pages)} known aircraft")
         except DownloadError as exc:
-            log(f"Chuck's Guides: {exc}")
+            trouble(f"Chuck's Guides: {exc}")
     official: list[Item] = []
     if opts.manuals_online and modules:
         log("Reading the list of official manuals on the DCS website...")
@@ -78,7 +85,7 @@ def find(modules: list[Module], opts: Options, cancel: threading.Event, log: Log
             official = online.official_index(http, list(LANGUAGES) if opts.all_languages else opts.languages)
             log(f"DCS website: {len(official)} aircraft manuals listed")
         except DownloadError as exc:
-            log(f"DCS website: {exc}")
+            trouble(f"DCS website: {exc}")
     if opts.general_docs:
         on_disk = scanner.general_documents(opts)
         items += on_disk
@@ -96,7 +103,7 @@ def find(modules: list[Module], opts: Options, cancel: threading.Event, log: Log
         if opts.kb_local:
             items += scanner.local_kneeboards(module, opts)
         if opts.chuck:
-            items += online.chuck_guides(http, module.name, pages, log)
+            items += online.chuck_guides(http, module.name, pages, trouble)
         if opts.kb_userfiles:
             items += online.userfile_kneeboards(http, module.name, opts, log)
         progress(step := step + 1, total)
@@ -119,6 +126,7 @@ def find(modules: list[Module], opts: Options, cancel: threading.Event, log: Log
 class Report:
     new: int = 0
     unchanged: int = 0
+    done: list[Item] = field(default_factory=list)
     failed: list[tuple[Item, str]] = field(default_factory=list)
     cancelled: bool = False
 
@@ -134,6 +142,7 @@ class Collector:
         self._manifest: dict[str, dict] = {}
         self._claimed: set[str] = set()
         self._dirs: dict[int, Path] = {}
+        self.stamps: dict[str, str] = {}  # by address, what tells one version from the next
 
     # -- public
 
@@ -154,6 +163,7 @@ class Collector:
                 with self._lock:
                     self.report.new += changed
                     self.report.unchanged += not changed
+                    self.report.done.append(item)
                 self.status(item, "Done" if changed else "Up to date")
             except Cancelled:
                 self.report.cancelled = True
@@ -177,6 +187,55 @@ class Collector:
         if self.opts.write_index:
             write_index(self.root)
         return self.report
+
+    def compare(self, items: list[Item], is_new: Callable[[Item], bool]) -> list[tuple[Item, str]]:
+        """What `run` would do, without doing it: "changed", "new" or "" for each item.
+
+        Items missing from the library count only when `is_new` says so. Sizes are filled in.
+        """
+        self._load_manifest()
+        self._plan(items)
+        done = 0
+        self.progress(0, len(items))
+
+        def work(item: Item) -> str:
+            nonlocal done
+            try:
+                self.http.check()
+                return self._compare(item, is_new)
+            except (DownloadError, OSError) as exc:
+                self.log(f"Not checked: {item.module}: {item.title}: {exc}")
+                return ""
+            finally:
+                with self._lock:
+                    done += 1
+                    self.progress(done, len(items))
+
+        with ThreadPoolExecutor(max(1, self.opts.parallel)) as pool:
+            return list(zip(items, pool.map(work, items)))
+
+    def _compare(self, item: Item, is_new: Callable[[Item], bool]) -> str:
+        folder, ref = self._dirs[id(item)], item.files[0]
+        if not item.online:
+            target = folder / safe_rel(ref.rel)
+            self.stamps[ref.src] = str(Path(ref.src).stat().st_mtime)
+            if target.exists():
+                return "changed" if self.opts.existing != "skip" and self._differs(Path(ref.src), target) else ""
+            return "new" if is_new(item) else ""
+        known, present = self._known(ref, folder)[1:]
+        if present and self.opts.existing == "skip" or not present and not is_new(item):
+            return ""
+        headers = self._conditions(known, ref.src) if present else {}
+        with self.http.open(ref.src, headers, throttle=False) as reply:
+            if present and self._unchanged(reply, known, ref.src, headers):
+                return ""
+            ref.size = int(reply.headers.get("Content-Length") or 0)
+            self.stamps[ref.src] = str(reply.headers.get("ETag") or reply.headers.get("Last-Modified") or ref.size)
+        # A new edition often gets a new address, but keeps its name.
+        same_name = (folder / safe_name(ref.rel.rsplit("/", 1)[-1])).is_file()
+        if same_name and self.opts.existing == "skip":
+            return ""
+        return "changed" if present or same_name else "new"
 
     # -- planning
 
@@ -257,8 +316,7 @@ class Collector:
         if target.exists() and self.opts.existing != "overwrite":
             if self.opts.existing == "skip":
                 return False
-            a, b = source.stat(), target.stat()
-            if a.st_size == b.st_size and abs(a.st_mtime - b.st_mtime) < 3:
+            if not self._differs(source, target):
                 return False
         target.parent.mkdir(parents=True, exist_ok=True)
         temp = target.with_name(target.name + ".part")
@@ -269,35 +327,51 @@ class Collector:
             temp.unlink(missing_ok=True)
         return True
 
-    def _download(self, item: Item, ref: FileRef, folder: Path) -> bool:
+    @staticmethod
+    def _differs(source: Path, target: Path) -> bool:
+        a, b = source.stat(), target.stat()
+        return a.st_size != b.st_size or abs(a.st_mtime - b.st_mtime) >= 3
+
+    def _known(self, ref: FileRef, folder: Path) -> tuple[str, dict, list[Path]]:
+        """Manifest key and entry of a download, and its files when they are all still there."""
         key = f"{ref.src}|{folder.relative_to(self.root).as_posix()}"
         known = self._manifest.get(key, {})
-        previous = [self.root / p for p in known.get("files", [])]
-        present = bool(previous) and all(p.is_file() for p in previous)
+        files = [self.root / p for p in known.get("files", [])]
+        return key, known, files if all(p.is_file() for p in files) else []
+
+    @staticmethod
+    def _conditions(known: dict, url: str) -> dict:
+        """Headers that make the server answer 304 when nothing changed."""
+        if known.get("url") == url:
+            if known.get("etag"):
+                return {"If-None-Match": known["etag"]}
+            if known.get("modified"):
+                return {"If-Modified-Since": known["modified"]}
+        return {}
+
+    @staticmethod
+    def _unchanged(reply, known: dict, url: str, headers: dict) -> bool:
+        length = reply.headers.get("Content-Length")
+        # Servers without validators: an unchanged address and size counts as unchanged.
+        return reply.status_code == 304 or bool(
+            not headers and known.get("url") == url and length and known.get("length") == length)
+
+    def _download(self, item: Item, ref: FileRef, folder: Path) -> bool:
+        key, known, present = self._known(ref, folder)
         if present and self.opts.existing == "skip":
-            self._keep(previous)
+            self._keep(present)
             return False
 
         url = ref.src
         if item.resolve:
             url = online.resolve_download(self.http, ref.src, self.opts.kb_external)
-        headers = {}
-        if present and self.opts.existing != "overwrite" and known.get("url") == url:
-            if known.get("etag"):
-                headers["If-None-Match"] = known["etag"]
-            elif known.get("modified"):
-                headers["If-Modified-Since"] = known["modified"]
-
+        compare = present and self.opts.existing != "overwrite"
+        headers = self._conditions(known, url) if compare else {}
         with self.http.open(url, headers, throttle=item.resolve) as reply:
-            if reply.status_code == 304:
-                self._keep(previous)
+            if compare and self._unchanged(reply, known, url, headers):
+                self._keep(present)
                 return False
             length = reply.headers.get("Content-Length")
-            # Servers without validators: an unchanged address and size counts as unchanged.
-            if (present and not headers and self.opts.existing != "overwrite"
-                    and known.get("url") == url and length and known.get("length") == length):
-                self._keep(previous)
-                return False
             name = safe_name(ref.rel.rsplit("/", 1)[-1] or filename_from(reply))
             with tempfile.TemporaryDirectory(prefix="dcs-collector-") as work:
                 temp = Path(work) / "download"

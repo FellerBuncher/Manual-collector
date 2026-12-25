@@ -74,13 +74,16 @@ nav h1{display:none}nav button{flex:1;text-align:center;padding:6px 2px;font-siz
 <div class="card"><h3>Downloads and display</h3>
 <label>Largest item <input type="number" min="10" max="5000" data-o="max_mb"> MB</label>
 <label>At the same time <input type="number" min="1" max="6" data-o="parallel"></label>
+<label>New manuals <select data-o="check_manuals"><option value="daily">Check once a day<option value="weekly">Check once a week<option value="never">Only when I ask</select></label>
 <label>Theme <select data-o="theme"><option value="dark">Dark<option value="light">Light</select></label></div>
 <div class="card"><h3>This app</h3><small id="ver"></small><label><input type="checkbox" data-o="check_updates">Look for updates at startup</label><div class="tools"><button id="upd">Check for updates</button></div></div>
 </div></section>
 <section id="results" hidden><h2>Results</h2><p id="rhint"></p>
 <input type="search" id="rfilter" placeholder="Filter results" aria-label="Filter results">
 <div class="tools"><button id="rall">Tick visible</button><button id="rnone">Untick visible</button></div><div id="items"></div><details><summary>Log</summary><div id="log"></div></details></section>
-<section id="library" hidden><h2>Library</h2><p id="lhint"></p><div id="recent" class="tools"></div>
+<section id="library" hidden><h2>Library</h2><p id="lhint"></p>
+<div id="news" class="card" role="status" hidden><strong id="ntext"></strong><small id="nlines"></small><div class="tools"><button id="nget" class="primary">Download</button><button id="nshow">Show</button><button id="nno">Dismiss</button></div></div>
+<div class="tools"><button id="check">Check for new manuals</button></div><div id="recent" class="tools"></div>
 <input type="search" id="lfilter" placeholder="Filter manuals" aria-label="Filter manuals"><div id="files"></div></section>
 <section id="bookmarks" hidden><h2>Bookmarks</h2><p id="bhint"></p>
 <input type="search" id="bfilter" placeholder="Filter bookmarks" aria-label="Filter bookmarks"><div id="marks"></div></section>
@@ -114,7 +117,7 @@ function go(t){tab=t;document.querySelectorAll('main>section').forEach(s=>s.hidd
   document.querySelector('main').scrollTop=0;if(t==='library'||t==='bookmarks')loadLibrary();document.querySelector('footer').hidden=t==='bookmarks'||t==='library'&&!busy}
 const save=guard(()=>api('options',{options:O}));
 function buttons(){const n=items.length-off.size;
-  $('find').disabled=!!busy||!O.selected.length;$('collect').disabled=!!busy||!n;$('cancel').hidden=!busy;
+  $('find').disabled=!!busy||!O.selected.length;$('collect').disabled=!!busy||!n;$('cancel').hidden=!busy;['check','nget','nshow','nno'].forEach(b=>$(b).disabled=!!busy);
   $('find').textContent=O.selected.length?`Find for ${O.selected.length} aircraft`:'Find';$('collect').textContent=n?`Collect ${n}`:'Collect';
   $('find').className=items.length?'':'primary';$('collect').className=items.length?'primary':''}
 function theme(){document.documentElement.className=O.theme==='light'?'light':''}
@@ -251,13 +254,25 @@ $('updnav').onclick=getUpdate;$('upd').onclick=()=>newer?getUpdate():lookForUpda
 window.goBack=()=>{const d=document.querySelector('dialog[open]');if(d){d.close();return true}if(!$('reader').hidden){$('rclose').click();return true}return false};
 window.storageChanged=guard(async()=>{await api('reload',{});if(tab==='library'||tab==='bookmarks')loadLibrary()});
 
+function drawNews(n){$('news').hidden=!n.text;$('ntext').textContent=n.text&&n.text[0].toUpperCase()+n.text.slice(1);$('nlines').replaceChildren(...n.lines.flatMap(l=>[l,el('br')]));
+  $('nget').hidden=!n.ready;$('nget').textContent=`Download ${n.ready}`+(n.size?` (${human(n.size)})`:'')}
+/* The app can stay open for days, so it also asks when it comes back on screen; the engine knows when it is time. */
+async function lookForManuals(auto){if(A&&!A.hasStorage()){if(!auto){say('Allow access to files first, then check again.');document.querySelector('footer').hidden=false;A.requestStorage()}return}
+  try{const d=await api('check',{auto});if(!d.started)return;document.querySelector('footer').hidden=false;say('Looking for new and updated manuals...');busy='check';buttons();poll()}
+  catch(e){if(!auto){document.querySelector('footer').hidden=false;say(e.message)}}}
+$('check').onclick=()=>lookForManuals(false);
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&!busy)lookForManuals(true)});setInterval(()=>{if(!busy)lookForManuals(true)},36e5);
+const showNews=async()=>{await api('show_news',{});await poll();go('results')};
+$('nshow').onclick=guard(showNews);$('nget').onclick=guard(async()=>{await showNews();$('collect').click()});
+$('nno').onclick=guard(async()=>{await api('dismiss',{});await poll()});
+
 let polling=false;
 async function poll(){if(polling)return;polling=true;try{for(;;){
   const s=await api('state',null,`?since=${since}&version=${version}`);since=s.logSize;
   if(s.log.length)$('log').append(s.log.join('\n')+'\n');
   const was=busy;busy=s.busy;
-  if(s.items){items=s.items;off.clear();version=s.version;drawItems();if(was==='find')go('results')}
-  items.forEach(i=>s.status[i.id]&&note(i,s.status[i.id]));
+  if(s.items){items=s.items;off=new Set(items.filter(i=>i.off).map(i=>i.id));version=s.version;drawItems();if(was==='find')go('results')}
+  items.forEach(i=>s.status[i.id]&&note(i,s.status[i.id]));drawNews(s.news);
   $('msg').replaceChildren(busy?(s.log.at(-1)||$('msg').firstChild?.textContent||'Working...'):(s.summary||'Ready'));
   if(busy){const p=el('progress',{max:s.progress[1]||1});if(s.progress[1])p.value=s.progress[0];$('msg').append(p)}
   buttons();if(was==='update'&&!busy&&s.apk)A?A.install(s.apk):0;
@@ -289,5 +304,5 @@ document.querySelectorAll('nav [data-tab]').forEach(b=>b.onclick=()=>go(b.datase
   document.querySelectorAll('[data-o]').forEach(e=>{const k=e.dataset.o;e.type==='checkbox'?e.checked=O[k]:e.value=O[k];
     e.onchange=()=>{if(e.type==='number'){e.value=Math.min(+e.max,Math.max(+e.min,Math.round(+e.value)||+e.min));O[k]=+e.value}
       else O[k]=e.type==='checkbox'?e.checked:e.value;theme();dependent();save()}});
-  dependent();buttons();drawItems();await loadLibrary();go(files.length?'library':'aircraft');$('ver').textContent='Version '+d.version;if(O.check_updates)lookForUpdate(true);poll()})().catch(e=>say(e.message));
+  dependent();buttons();drawItems();await loadLibrary();go(files.length?'library':'aircraft');$('ver').textContent='Version '+d.version;if(O.check_updates)lookForUpdate(true);await poll();lookForManuals(true)})().catch(e=>say(e.message));
 </script></html>

@@ -166,7 +166,7 @@ def test_delete(client, tmp_path):
     client("bookmark", {"file": REL, "page": 1, "offset": 0, "name": "start"})
     client.app.busy = "collect"
     assert client("delete", {"files": [REL]})[0] == 400 and (library / REL).exists()
-    client.app.busy = ""
+    client.app.busy = "check"
     assert client("delete", {"files": "x"})[0] == 400
     assert client("delete", {"files": [REL]})[1] == {"deleted": 1, "failed": {}}
     reply = client("library")[1]
