@@ -78,6 +78,11 @@ change the file between syncs, the sync program decides which one wins.
 
 Shortcuts on Windows: `Ctrl+D` bookmark, `Ctrl+F` search, `Alt+Left` back, `Ctrl` with `+`/`-` zoom.
 
+## Which modules
+
+All DCS aircraft and helicopters, plus **Supercarrier**, **NS 430** and **Combined Arms**. The DCS website does not list the
+manual of Combined Arms, so without an installation it comes from the module's Steam store page.
+
 ## New and updated manuals
 
 Once a day, at startup or while the tool is open, it looks at Chuck's Guides and the DCS website for the aircraft you

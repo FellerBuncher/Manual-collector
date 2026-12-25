@@ -53,6 +53,16 @@ android {
     }
 }
 
+// Leave out the parts of Python that the app does not use: after the assets are merged, before they are packed.
+tasks.register("trimPython", Exec) {
+    dependsOn "mergeReleaseAssets"
+    commandLine "python3", new File(rootDir, "../packaging/trim_android.py").path,
+            layout.buildDirectory.dir("intermediates/assets/release/mergeReleaseAssets/chaquopy").get().asFile.path
+}
+tasks.configureEach {
+    if (name == "compressReleaseAssets") dependsOn "trimPython"
+}
+
 chaquopy {
     defaultConfig {
         version "3.11"  // the newest version that still supports 32-bit tablets

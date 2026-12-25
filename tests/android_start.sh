@@ -9,7 +9,8 @@ adb shell am start -W -n nl.dcsmanuals.collector/.MainActivity
 
 fail() {
   adb exec-out screencap -p > screen-failed.png
-  adb logcat -d | grep -E "AndroidRuntime|python|chromium|dcsmanuals" | tail -80
+  # Warnings and errors only: every look at the screen adds a dozen harmless AndroidRuntime lines.
+  adb logcat -d "*:W" | grep -E "AndroidRuntime|python|chromium|dcsmanuals|linker" | tail -80
   echo "FAILED: $1"
   exit 1
 }
@@ -67,6 +68,12 @@ E
   )
   adb shell input tap "$x" "$y"
 }
+
+# With a manual in the library the app looks for new ones: this uses the internet through all of its Python parts.
+shows "First check done\|No new or updated manuals\|Could not look for\|Stopped by an error"
+grep -q "Stopped by an error" ui.xml && fail "the check for new manuals crashed"
+adb exec-out screencap -p > screen-check.png
+grep -o "First check done\|No new or updated manuals\|Could not look for[^\"]*" ui.xml | head -1
 
 tap "card-test"
 saved=

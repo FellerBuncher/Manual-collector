@@ -55,20 +55,20 @@ nav h1{display:none}nav button{flex:1;text-align:center;padding:6px 2px;font-siz
 </style>
 <nav><h1>DCS Manual Collector</h1><button id="updnav" class="primary" hidden></button>
 <button data-tab="library">Library</button><button data-tab="bookmarks">Bookmarks</button>
-<button data-tab="aircraft">Aircraft</button><button data-tab="results">Results</button><button data-tab="options">Options</button></nav>
+<button data-tab="aircraft">Modules</button><button data-tab="results">Results</button><button data-tab="options">Options</button></nav>
 <main>
-<section id="aircraft"><h2>Aircraft</h2><p>Tick the aircraft you want documents for.</p>
-<input type="search" id="mfilter" placeholder="Filter aircraft" aria-label="Filter aircraft">
+<section id="aircraft"><h2>Modules</h2><p>Tick the modules you want documents for.</p>
+<input type="search" id="mfilter" placeholder="Filter modules" aria-label="Filter modules">
 <div class="tools"><button id="mall">Tick visible</button><button id="mnone">Untick visible</button></div>
-<div class="grid" id="modules"></div></section>
+<div id="modules"><h3>Aircraft</h3><div class="grid" id="planes"></div><h3>Other modules</h3><div class="grid" id="tech"></div></div></section>
 <section id="options" hidden><h2>Options</h2><p>Changes are remembered.</p><div class="cards">
 <div class="card"><h3>Library folder</h3><small id="dest"></small><div class="tools"><button id="pick">Change folder</button></div>
-<label>Arrange by <select data-o="layout"><option value="module">Aircraft, then type<option value="type">Type, then aircraft</select></label>
+<label>Arrange by <select data-o="layout"><option value="module">Module, then type<option value="type">Type, then module</select></label>
 <label>Existing <select data-o="existing"><option value="update">Replace when changed<option value="archive">Replace, keep old<option value="skip">Never touch<option value="overwrite">Always replace</select></label>
 <label><input type="checkbox" data-o="write_index">Create index.html</label></div>
 <div class="card"><h3>Sources</h3>
 <label><input type="checkbox" data-o="manuals_online">Official manuals (DCS website)</label>
-<label><input type="checkbox" data-o="general_docs">General DCS manuals (Supercarrier, NS 430)</label>
+<label><input type="checkbox" data-o="general_docs">General DCS manuals (user manual, controllers)</label>
 <label><input type="checkbox" data-o="chuck">Chuck's Guides</label></div>
 <div class="card"><h3>Manual languages</h3><label><input type="checkbox" data-o="all_languages">All languages</label><div class="langs" id="langs"></div></div>
 <div class="card"><h3>Downloads and display</h3>
@@ -118,7 +118,7 @@ function go(t){tab=t;document.querySelectorAll('main>section').forEach(s=>s.hidd
 const save=guard(()=>api('options',{options:O}));
 function buttons(){const n=items.length-off.size;
   $('find').disabled=!!busy||!O.selected.length;$('collect').disabled=!!busy||!n;$('cancel').hidden=!busy;['check','nget','nshow','nno'].forEach(b=>$(b).disabled=!!busy);
-  $('find').textContent=O.selected.length?`Find for ${O.selected.length} aircraft`:'Find';$('collect').textContent=n?`Collect ${n}`:'Collect';
+  $('find').textContent=O.selected.length?`Find for ${O.selected.length} module${O.selected.length>1?'s':''}`:'Find';$('collect').textContent=n?`Collect ${n}`:'Collect';
   $('find').className=items.length?'':'primary';$('collect').className=items.length?'primary':''}
 function theme(){document.documentElement.className=O.theme==='light'?'light':''}
 function dependent(){$('langs').querySelectorAll('input').forEach(i=>i.disabled=O.all_languages)}
@@ -132,13 +132,13 @@ function drawItems(){grouped($('items'),items,i=>i.module,i=>{
   const c=el('input',{type:'checkbox',checked:!off.has(i.id),onchange(){c.checked?off.delete(i.id):off.add(i.id);buttons()}});
   const r=el('div',{className:'row'},el('label',{},c,el('span',{},i.title,el('small',{id:'s'+i.id}))));
   r.dataset.t=`${i.module} ${kinds[i.kind]} ${i.title} ${i.source}`;return r});
-  items.forEach(i=>note(i));$('rhint').textContent=items.length?'Untick what you do not want, then press Collect.':'Nothing here yet. Tick aircraft, then press Find.';filter($('items'),$('rfilter'))}
+  items.forEach(i=>note(i));$('rhint').textContent=items.length?'Untick what you do not want, then press Collect.':'Nothing here yet. Tick modules, then press Find.';filter($('items'),$('rfilter'))}
 const note=(i,s)=>{$('s'+i.id).textContent=[kinds[i.kind],i.source,human(i.size),s].filter(Boolean).join(' \u00b7 ')};
 const stem=f=>f.split('/').pop().replace(/\.pdf$/i,'');
 const fileButton=(text,sub,onclick,p={})=>el('button',{className:'file',onclick,...p},text,...(sub?[el('small',{},sub)]:[]));
 let marks=[];
 const loadLibrary=guard(async()=>{const d=await api('library');files=d.files;root=d.root;marks=d.bookmarks;
-  $('lhint').textContent=d.cardMissing?'Your library is on an SD card that is not in the tablet. Insert the card and open this page again.':files.length?'Tap a manual to read on where you left off.':A&&!A.hasStorage()?'To open a library that is already on this tablet, allow access to files.':'No manuals yet. Tick aircraft on the Aircraft page, then press Find.';
+  $('lhint').textContent=d.cardMissing?'Your library is on an SD card that is not in the tablet. Insert the card and open this page again.':files.length?'Tap a manual to read on where you left off.':A&&!A.hasStorage()?'To open a library that is already on this tablet, allow access to files.':'No manuals yet. Tick modules on the Modules page, then press Find.';
   if(!files.length&&A&&!A.hasStorage())$('lhint').append(el('button',{onclick:()=>A.requestStorage()},'Allow access'));
   const by=new Map(files.map(f=>[f.rel,f])),rec=d.recent.filter(f=>by.has(f)).slice(0,3);
   $('recent').replaceChildren(...rec.map((f,n)=>el('button',{className:n?'':'primary',onclick:()=>openDoc(f)},(n?'':'Continue: ')+stem(f))));
@@ -296,9 +296,9 @@ $('cancel').onclick=guard(async()=>{await api('stop',{});say('Cancelling...')});
 $('find').onclick=start('find',()=>({}));$('collect').onclick=start('collect',()=>({ids:items.filter(i=>!off.has(i.id)).map(i=>i.id)}));
 document.querySelectorAll('nav [data-tab]').forEach(b=>b.onclick=()=>go(b.dataset.tab));
 (async()=>{const d=await api('init');O=d.options;kinds=d.kinds;theme();$('dest').textContent=O.destination;
-  $('modules').append(...d.modules.map(m=>{const c=el('input',{type:'checkbox',checked:O.selected.includes(m),onchange(){
+  d.modules.forEach(m=>{const c=el('input',{type:'checkbox',checked:O.selected.includes(m),onchange(){
     O.selected=O.selected.filter(x=>x!==m);if(c.checked)O.selected.push(m);buttons();clearTimeout(save.t);save.t=setTimeout(save,400)}});
-    const l=el('label',{},c,d.unreleased.includes(m)?m+' (not released yet)':m);l.dataset.t=m;return l}));
+    const l=el('label',{},c,d.unreleased.includes(m)?m+' (not released yet)':m);l.dataset.t=m;$(d.tech.includes(m)?'tech':'planes').append(l)});
   $('langs').append(...d.languages.map(g=>{const c=el('input',{type:'checkbox',checked:O.languages.includes(g),onchange(){
     O.languages=O.languages.filter(x=>x!==g);if(c.checked)O.languages.push(g);save()}});return el('label',{},c,g)}));
   document.querySelectorAll('[data-o]').forEach(e=>{const k=e.dataset.o;e.type==='checkbox'?e.checked=O[k]:e.value=O[k];

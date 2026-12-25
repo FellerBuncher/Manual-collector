@@ -32,6 +32,12 @@ CHUCK_KNOWN = {
     "Mi-24P Hind": "https://assets.chucksguides.com/pdf/DCS%20Mi-24P%20Hind%20Guide.pdf",
 }
 
+# Official manuals that the DCS website does not list. This one is on the Steam store page.
+OFFICIAL_KNOWN = (
+    ("Combined Arms", "EN", "DCS: Combined Arms Manual",
+     "https://cdn.akamai.steamstatic.com/steam/apps/240300/manuals/Combined%20Arms%20Manual%20EN.pdf"),
+)
+
 
 class _Links(HTMLParser):
     def __init__(self, base: str):
@@ -162,6 +168,12 @@ def official_index(http: Http, languages: list[str]) -> list[Item]:
                         items.setdefault((aircraft, link), Item(
                             aircraft, MANUAL, f"{heading or name[:-4]} [{actual}]", "DCS website",
                             [FileRef(link, name)], page=url))
+    listed = {aircraft for aircraft, _link in items}
+    for module, lang, title, link in OFFICIAL_KNOWN:
+        if module not in listed and lang in languages:
+            name = unquote(_path(link).rsplit("/", 1)[-1])
+            items[module, link] = Item(module, MANUAL, f"{title} [{lang}]", "Steam store page",
+                                       [FileRef(link, name)], page=link)
     return list(items.values())
 
 
@@ -203,7 +215,7 @@ def filter_url(unit: str, sort: str, page: int) -> str:
 
 def userfile_kneeboards(http: Http, module: str, opts: Options, log) -> list[Item]:
     aircraft = BY_NAME.get(module)
-    if aircraft is None:
+    if aircraft is None or aircraft.tech:  # the site has no filter for tech modules
         return []
     wanted = _RELATED if opts.kb_related else _STRICT
     found: dict[str, Listing] = {}
