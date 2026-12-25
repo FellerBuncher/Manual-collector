@@ -288,9 +288,9 @@ class MainWindow(QMainWindow):
         box.addWidget(self.library_tree, 1)
         self.library_count = label("", "dim")
         self.delete_button = button("Delete...", self.delete_documents,
-                                    "Delete the selected documents, or everything of a selected aircraft (Del)")
+                                    "Delete the selected documents, or everything of a selected module (Del)")
         self.check_button = button("Check for new manuals", self.check_manuals,
-                                   "Look for new and updated manuals of your aircraft now")
+                                   "Look for new and updated manuals of your modules now")
         self.library_tree.itemSelectionChanged.connect(
             lambda: self.delete_button.setEnabled(bool(self.library_tree.selectedItems())))
         self.delete_button.setEnabled(False)
@@ -525,7 +525,7 @@ class MainWindow(QMainWindow):
         return tree
 
     def _modules_page(self) -> QWidget:
-        page, box = self._page("Modules", "Installed modules are ticked. Tick any other aircraft "
+        page, box = self._page("Modules", "Installed modules are ticked. Tick any other module "
                                "to download its manual, Chuck's guide and kneeboards as well.")
 
         def check_install(path: Path) -> str:

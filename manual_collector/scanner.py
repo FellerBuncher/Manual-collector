@@ -107,6 +107,12 @@ def _doc_dirs(folder: Path) -> list[Path]:
 def scan_modules(opts: Options) -> list[Module]:
     """Installed modules, plus the rest of the catalog when `show_all` is set."""
     found: dict[str, Module] = {}
+    # Tech modules without an entry in the catalog count as general documents.
+    for install in opts.installs:
+        for folder in _subdirs(Path(install) / "Mods" / "tech"):
+            tech = match_folder(folder.name)
+            if tech:
+                found.setdefault(tech.name, Module(tech.name)).folders.append(folder)
     roots = [Path(i) / "Mods" / "aircraft" for i in opts.installs]
     roots += [Path(s) / "Mods" / "aircraft" for s in opts.saved_games]
     for root in roots:
@@ -120,7 +126,7 @@ def scan_modules(opts: Options) -> list[Module]:
     if opts.show_all:
         for name in BY_NAME:
             found.setdefault(name, Module(name))
-    return sorted(found.values(), key=lambda m: m.name.lower())
+    return sorted(found.values(), key=lambda m: (m.name in BY_NAME and BY_NAME[m.name].tech, m.name.lower()))
 
 
 def _documents(base: Path, module: str, opts: Options, prefix: str = "") -> list[Item]:
@@ -149,12 +155,14 @@ def module_manuals(module: Module, opts: Options) -> list[Item]:
 
 
 def general_documents(opts: Options) -> list[Item]:
-    """The simulator's own manuals, plus those of maps, campaigns and tech modules."""
+    """The simulator's own manuals, plus those of maps, campaigns and unknown tech modules."""
     items: list[Item] = []
     for install in map(Path, opts.installs):
         items += _documents(install, GENERAL, opts)
         for group in ("terrains", "campaigns", "tech"):
             for folder in _subdirs(install / "Mods" / group):
+                if group == "tech" and match_folder(folder.name):
+                    continue  # a module of its own
                 items += _documents(folder, GENERAL, opts, f"{group.title()}/{folder.name}")
     return list({(i.files[0].rel.lower(), i.size): i for i in items}.values())
 

@@ -81,7 +81,7 @@ class App:
     # -- what the page asks for
 
     def init(self, _query) -> dict:
-        return {"modules": list(BY_NAME),
+        return {"modules": list(BY_NAME), "tech": [a.name for a in BY_NAME.values() if a.tech],
                 "unreleased": [a.name for a in BY_NAME.values() if not a.released], "options": asdict(self.opts), "languages": LANGUAGES,
                 "kinds": KIND_LABEL, "version": __version__}
 
@@ -206,7 +206,7 @@ class App:
         self.options(body)
         modules = [Module(n) for n in self.opts.selected if n in BY_NAME]
         if not modules:
-            raise ValueError("Tick at least one aircraft first.")
+            raise ValueError("Tick at least one module first.")
 
         def job() -> None:
             items = find(modules, self.opts, self.cancel, self.add_log, self.set_progress)
@@ -235,7 +235,7 @@ class App:
         names = library_aircraft(self.opts.destination) | set(self.opts.selected)
         modules = [Module(n) for n in BY_NAME if n in names]
         if not modules:
-            raise ValueError("Tick or collect at least one aircraft first.")
+            raise ValueError("Tick or collect at least one module first.")
         news = self._news()
 
         def job() -> None:

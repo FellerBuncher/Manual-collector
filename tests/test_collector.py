@@ -112,6 +112,7 @@ def tree(opts):
     ("F14", "F-14 Tomcat"), ("A-10C_2", "A-10C Warthog"), ("Ka-50_3", "Ka-50 Black Shark"),
     ("Su-25T", "Su-25T Frogfoot"), ("Su-25", "Su-25 Frogfoot"), ("AV8BNA", "AV-8B Night Attack Harrier"),
     ("Mirage-F1", "Mirage F1"), ("M-2000C", "M-2000C Mirage"), ("Hawk", "Hawk T.1A"),
+    ("NS430", "NS 430 Navigation System"), ("CombinedArms", "Combined Arms"), ("Supercarrier", "Supercarrier"),
 ])
 def test_match_folder(folder, name):
     assert match_folder(folder).name == name
@@ -204,7 +205,7 @@ def test_official_manual_for_module_not_installed(opts, web):
         card.format("DCS: UH-1H Huey Flight Manual", "DCS UH-1H Flight Manual_EN.pdf"),
         card.format("DCS: UH-1H Flughandbuch", "DCS-UH-1H_Flight_Manual_DE.pdf"),
         card.format("DCS: F-16C Viper", "DCS F-16C EN.pdf"),
-        card.format("DCS: NS 430 Manual", "DCS NS 430 Manual EN.pdf"))).encode()
+        card.format("DCS World Controller Walk Through", "DCS Controllers EN.pdf"))).encode()
     web["https://www.digitalcombatsimulator.com/upload/iblock/1/DCS UH-1H Flight Manual_EN.pdf"] = PDF
     items, _ = run_find(opts, [Module("UH-1H Huey")] + [m for m in scanner.scan_modules(opts) if "16" in m.name])
     online_items = [i for i in items if i.online]
@@ -308,3 +309,29 @@ def test_external_unpacker(opts, web, monkeypatch, tmp_path):
     collect(opts, [item])
     assert tree(opts) == ["M/Kneeboards/k/UH-1H/1.png"]
     assert collect(opts, [item])[0].unchanged == 1
+
+
+def test_tech_modules(opts, web):
+    tech = Path(opts.installs[0]) / "Mods/tech"
+    for name in ("Supercarrier/Doc/Operations Guide EN.pdf", "Other Pack/Doc/Other.pdf"):
+        (tech / name).parent.mkdir(parents=True)
+        (tech / name).write_bytes(PDF)
+    modules = scanner.scan_modules(opts)
+    assert modules[-1].name == "Supercarrier" and modules[-1].installed
+    collect(opts, run_find(opts, modules)[0])
+    assert "Supercarrier/Official Manuals/Operations Guide EN.pdf" in tree(opts)
+    assert "_General DCS/Official Manuals/Tech/Other Pack/Other.pdf" in tree(opts)
+    assert not [f for f in tree(opts) if f.startswith("_General") and "Operations" in f]
+
+
+def test_tech_manuals_online(web):
+    page = "https://www.digitalcombatsimulator.com/en/downloads/documentation/?PAGEN_1="
+    listed = '<h3>DCS: NS 430 Manual</h3><a href="/upload/DCS NS 430 Manual EN.pdf">Download</a>'
+    web[page + "1"] = web[page + "2"] = listed.encode()
+    found = {i.module: i for i in online.official_index(Http(threading.Event()), ["EN"])}
+    assert set(found) == {"NS 430 Navigation System", "Combined Arms"}
+    assert found["Combined Arms"].files[0].rel == "Combined Arms Manual EN.pdf"
+    web[page + "1"] = web[page + "2"] = (
+        listed + '<h3>DCS: Combined Arms Manual</h3><a href="/upload/CA EN.pdf">Download</a>').encode()
+    found = [i for i in online.official_index(Http(threading.Event()), ["EN"]) if i.module == "Combined Arms"]
+    assert [i.source for i in found] == ["DCS website"]

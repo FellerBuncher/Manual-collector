@@ -1,4 +1,4 @@
-"""Known DCS aircraft, and matching of folder names / web titles to them.
+"""Known DCS aircraft and tech modules, and matching of folder names / web titles to them.
 
 Module folders, Chuck's Guides slugs, kneeboard folders and User File titles all
 spell aircraft differently ("FA-18C", "fa-18c", "FA-18C_hornet", "F/A-18C").
@@ -26,6 +26,7 @@ class Aircraft:
     folders: tuple[str, ...] = ()  # extra spellings only used for exact folder names
     units: tuple[str, ...] = ()  # DCS User Files "unit-is-..." filters; default: first alias
     released: bool = True
+    tech: bool = False  # not an aircraft, but a module with a manual of its own
 
     @cached_property
     def _text_re(self) -> re.Pattern:
@@ -116,6 +117,9 @@ CATALOG: tuple[Aircraft, ...] = (
       units=("tf-51",)),
     A("UH-1H Huey", ("UH-1H", "UH-1", "Huey")),
     A("Yak-52", ("Yak-52",)),
+    A("Combined Arms", ("Combined Arms",), tech=True),
+    A("NS 430 Navigation System", ("NS 430",), tech=True),
+    A("Supercarrier", ("Supercarrier", "Super Carrier"), tech=True),
 )
 BY_NAME = {a.name: a for a in CATALOG}
 
