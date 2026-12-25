@@ -73,9 +73,25 @@ public class MainActivity extends Activity {
             }
             String url = Python.getInstance().getModule("manual_collector.webapp").callAttr(
                     "start_android", getFilesDir().getPath(), getCacheDir().getPath(),
-                    Environment.getExternalStorageDirectory().getPath()).toString();
+                    Environment.getExternalStorageDirectory().getPath(), sdCards(),
+                    storageAllowed()).toString();
             runOnUiThread(() -> web.loadUrl(url));
         }).start();
+    }
+
+    /** Roots of the SD cards, one per line. Before Android 11 apps cannot write to them freely. */
+    private String sdCards() {
+        StringBuilder roots = new StringBuilder();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            for (File dir : getExternalFilesDirs(null)) {
+                int end = dir == null ? -1 : dir.getPath().indexOf("/Android/");
+                if (end > 0 && Environment.isExternalStorageRemovable(dir)
+                        && Environment.MEDIA_MOUNTED.equals(Environment.getExternalStorageState(dir))) {
+                    roots.append(dir.getPath(), 0, end).append('\n');
+                }
+            }
+        }
+        return roots.toString();
     }
 
     @Override
