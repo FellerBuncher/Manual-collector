@@ -56,17 +56,14 @@ android {
     }
 }
 
-// Leave out the parts of Python that the app does not use.
-tasks.configureEach { task ->
-    if (task.name == "mergeReleaseAssets") {
-        def script = new File(rootDir, "../packaging/trim_android.py").path
-        task.inputs.file(script)
-        task.doLast {
-            def result = ["python3", script, "${task.outputDir.get().asFile}/chaquopy"].execute()
-            result.waitForProcessOutput(System.out, System.err)
-            if (result.exitValue() != 0) throw new GradleException("trim_android.py failed")
-        }
-    }
+// Leave out the parts of Python that the app does not use: after the assets are merged, before they are packed.
+tasks.register("trimPython", Exec) {
+    dependsOn "mergeReleaseAssets"
+    commandLine "python3", new File(rootDir, "../packaging/trim_android.py").path,
+            layout.buildDirectory.dir("intermediates/assets/release/mergeReleaseAssets/chaquopy").get().asFile.path
+}
+tasks.configureEach {
+    if (name == "compressReleaseAssets") dependsOn "trimPython"
 }
 
 chaquopy {

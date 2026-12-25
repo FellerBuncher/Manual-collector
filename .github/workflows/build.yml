@@ -99,8 +99,10 @@ jobs:
           export KEYSTORE_ALIAS="$(LC_ALL=C keytool -list -v -keystore "$KEYSTORE_FILE" -storepass:env KEYSTORE_PASSWORD | sed -n 's/^Alias name: //p' | head -1)"
           built=android/app/build/outputs/apk/release/app-release.apk
           mkdir emulator
-          (cd android && ABI=x86_64 gradle assembleRelease) && cp "$built" emulator/DCS-Manuals.apk
-          (cd android && ABI=armeabi-v7a gradle assembleRelease) && cp "$built" DCS-Manuals-32bit.apk
+          (cd android && ABI=x86_64 gradle assembleRelease)
+          cp "$built" emulator/DCS-Manuals.apk
+          (cd android && ABI=armeabi-v7a gradle assembleRelease)
+          cp "$built" DCS-Manuals-32bit.apk
           (cd android && gradle assembleRelease)
           rm -f "$KEYSTORE_FILE"
           cp "$built" DCS-Manuals.apk
