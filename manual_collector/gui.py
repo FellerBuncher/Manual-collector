@@ -9,8 +9,8 @@ from collections.abc import Callable
 from pathlib import Path
 
 import requests
-from PySide6.QtCore import QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
-from PySide6.QtGui import QColor, QDesktopServices, QIcon, QPalette
+from PySide6.QtCore import QFile, QObject, QSize, Qt, QThread, QTimer, QUrl, Signal
+from PySide6.QtGui import QColor, QDesktopServices, QIcon, QKeySequence, QPalette, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView, QApplication, QButtonGroup, QCheckBox, QComboBox, QFileDialog, QFrame,
     QGridLayout, QGroupBox, QHBoxLayout, QHeaderView, QInputDialog, QLabel, QLineEdit, QListWidget, QMainWindow,
@@ -20,8 +20,8 @@ from PySide6.QtWidgets import (
 
 from . import __version__, scanner, updater
 from .catalog import BY_NAME, LANGUAGES
-from .collector import Collector, check_destination, find, item_dir
-from .library import ReadingState, list_documents, progress_text
+from .collector import Collector, check_destination, find, item_dir, refresh_index
+from .library import ReadingState, delete_documents, list_documents, progress_text
 from .models import KIND_LABEL, Cancelled, Item, Module, Options
 from .net import Http
 from .reader import PdfDocument, ReaderPage
@@ -273,7 +273,14 @@ class MainWindow(QMainWindow):
         self.library_tree.itemActivated.connect(self._open_row)
         box.addWidget(self.library_tree, 1)
         self.library_count = label("", "dim")
-        box.addWidget(self.library_count)
+        self.delete_button = button("Delete...", self.delete_documents,
+                                    "Delete the selected documents, or everything of a selected aircraft (Del)")
+        self.library_tree.itemSelectionChanged.connect(
+            lambda: self.delete_button.setEnabled(bool(self.library_tree.selectedItems())))
+        self.delete_button.setEnabled(False)
+        QShortcut(QKeySequence.StandardKey.Delete, self.library_tree, self.delete_documents,
+                  context=Qt.ShortcutContext.WidgetShortcut)
+        box.addLayout(row(self.delete_button, self.library_count, None))
         self.documents: list = []
         self.reading: ReadingState | None = None
         return page
@@ -360,6 +367,76 @@ class MainWindow(QMainWindow):
         for i in range(self.library_tree.topLevelItemCount()):
             visit(self.library_tree.topLevelItem(i))
 
+    def _selected_documents(self) -> list[str]:
+        """The selected documents; an aircraft or folder stands for what the filter shows of it."""
+        found: dict[str, None] = {}
+
+        def visit(node: QTreeWidgetItem) -> None:
+            doc = node.data(0, ROLE)
+            if node.isHidden():
+                return
+            if doc:
+                found[doc.rel] = None
+            for i in range(node.childCount()):
+                visit(node.child(i))
+
+        for node in self.library_tree.selectedItems():
+            visit(node)
+        return list(found)
+
+    def delete_documents(self) -> None:
+        chosen = self._selected_documents()
+        if not chosen or not self.reading:
+            return
+        if self.busy:
+            QMessageBox.information(self, "Busy", "Wait until the current task is finished, then delete.")
+            return
+        root, size = self.reading.root, 0
+        for rel in chosen:
+            try:
+                size += (root / rel).stat().st_size
+            except OSError:
+                pass
+        names = "\n".join(chosen[:8]) + (f"\n... and {len(chosen) - 8} more" if len(chosen) > 8 else "")
+        many = f"{len(chosen)} documents" if len(chosen) > 1 else "this document"
+        if not self._sure(f"Move {many} ({human(size)}) to the Recycle Bin?\n\n{names}\n\nBookmarks in a manual "
+                          "return when you collect it again."):
+            return
+        if self.reader.rel in chosen:
+            self.reader.close_document()
+
+        def to_bin(path: Path) -> None:
+            if not QFile.moveToTrash(str(path)):
+                raise OSError("could not be moved to the Recycle Bin")
+
+        failed = self._delete(root, chosen, to_bin)
+        left = [rel for rel in failed if (root / rel).exists()]
+        if left and self._sure(f"{len(left)} of {len(chosen)} could not be moved to the Recycle Bin. This happens on "
+                               "network and some USB drives, or when a file is open in another program.\n\n"
+                               "Delete permanently instead? This cannot be undone."):
+            failed = self._delete(root, left, Path.unlink)
+        for rel, reason in failed.items():
+            self.add_log(f"Not deleted: {rel}: {reason}")
+        self.load_library()
+        gone = len(chosen) - len(failed)
+        self.add_log(f"{gone} document{'' if gone == 1 else 's'} deleted" + (f", {len(failed)} not" if failed else ""))
+
+    def _sure(self, text: str) -> bool:
+        yes, no = QMessageBox.StandardButton.Yes, QMessageBox.StandardButton.No
+        return QMessageBox.question(self, "Delete", text, yes | no, no) == yes
+
+    def _delete(self, root: Path, rels: list[str], remove) -> dict[str, str]:
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            failed = delete_documents(root, rels, remove)
+            try:
+                refresh_index(root)
+            except OSError as exc:
+                self.add_log(f"index.html was not updated: {exc}")
+            return failed
+        finally:
+            QApplication.restoreOverrideCursor()
+
     def _open_row(self, node: QTreeWidgetItem) -> None:
         doc = node.data(0, ROLE)
         if doc and doc.rel.lower().endswith(".pdf"):
@@ -375,7 +452,7 @@ class MainWindow(QMainWindow):
     def show_bookmarks(self) -> None:
         text = self.mark_filter.text().lower()
         self.mark_tree.clear()
-        marks = self.reading.bookmarks if self.reading else []
+        marks = self.reading.visible_bookmarks() if self.reading else []
         for mark in sorted(marks, key=lambda b: (b["file"].lower(), b["page"], b["offset"])):
             if text in f"{mark['name']} {mark['file']}".lower():
                 node = QTreeWidgetItem([mark["name"], Path(mark["file"]).stem, str(mark["page"] + 1)])
@@ -983,7 +1060,9 @@ def self_test(icon: QIcon) -> int:
         doc.open_file(str(path))
         drawn = doc.pageCount() == 1 and not doc.render(0, QSize(200, 100)).isNull()
         doc.close_file()
-        path.unlink()  # fails on Windows when the reader does not release its file
+        # Fails on Windows when the reader does not release its file.
+        if not QFile.moveToTrash(str(path)) or path.exists():
+            return 5
     return 0 if drawn else 3
 
 

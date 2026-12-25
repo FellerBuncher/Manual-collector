@@ -22,8 +22,8 @@ from urllib.parse import parse_qs, urlsplit
 
 from . import __version__, updater
 from .catalog import BY_NAME, LANGUAGES
-from .collector import Collector, check_destination, find
-from .library import ReadingState, list_documents, progress_text, resolve
+from .collector import Collector, check_destination, find, refresh_index
+from .library import ReadingState, delete_documents, list_documents, progress_text, resolve
 from .models import KIND_LABEL, Cancelled, Item, Module, Options
 from .net import DownloadError, Http
 
@@ -105,11 +105,18 @@ class App:
     def library(self, _query) -> dict:
         reading = self._reading()
         docs = list_documents(self.opts.destination, kneeboards=False)
+
+        def size(rel: str) -> int:
+            try:
+                return (reading.root / rel).stat().st_size
+            except OSError:
+                return 0
+
         return {"root": self.opts.destination, "cardMissing": self.card_missing(), "recent": reading.recent(),
-                "files": [{"rel": d.rel, "group": d.group, "kind": d.kind, "title": d.title,
+                "files": [{"rel": d.rel, "group": d.group, "kind": d.kind, "title": d.title, "size": size(d.rel),
                            "place": reading.positions.get(d.rel),
                            "progress": progress_text(reading.positions.get(d.rel))} for d in docs],
-                "bookmarks": reading.bookmarks}
+                "bookmarks": reading.visible_bookmarks()}
 
     def position(self, body) -> dict:
         self._reading().set_position(str(body["file"]), body["page"], body["offset"], body["pages"])
@@ -125,6 +132,24 @@ class App:
     def unmark(self, body) -> dict:
         self._reading().remove_bookmark(body["id"])
         return {}
+
+    def delete(self, body) -> dict:
+        """Delete manuals from the library for good."""
+        files = body.get("files")
+        if not isinstance(files, list) or not all(isinstance(f, str) for f in files):
+            raise ValueError("Choose at least one manual to delete.")
+        with self.lock:  # also keeps a new task from starting meanwhile
+            if self.busy:
+                raise ValueError("Wait until the current task is finished, then delete.")
+            root = Path(self.opts.destination)
+            failed = delete_documents(root, files)
+            try:
+                refresh_index(root)
+            except OSError as exc:
+                self.add_log(f"index.html was not updated: {exc}")
+        for rel, reason in failed.items():
+            self.add_log(f"Not deleted: {rel}: {reason}")
+        return {"deleted": len(set(files)) - len(failed), "failed": failed}
 
     def dirs(self, query) -> dict:
         path = Path(query.get("path") or self.storage_root)
@@ -240,7 +265,7 @@ class App:
 
 
 GET = ("init", "state", "library", "dirs")
-POST = ("options", "find", "collect", "stop", "reload", "position", "bookmark", "rename", "unmark",
+POST = ("options", "find", "collect", "stop", "reload", "position", "bookmark", "rename", "unmark", "delete",
         "update", "get_update")
 
 
