@@ -335,3 +335,20 @@ def test_tech_manuals_online(web):
         listed + '<h3>DCS: Combined Arms Manual</h3><a href="/upload/CA EN.pdf">Download</a>').encode()
     found = [i for i in online.official_index(Http(threading.Event()), ["EN"]) if i.module == "Combined Arms"]
     assert [i.source for i in found] == ["DCS website"]
+
+
+@pytest.mark.parametrize("before,after,same", [
+    ({"ETag": "a", "Content-Length": "5"}, {"ETag": "a", "Content-Length": "5"}, True),
+    ({"ETag": "a", "Content-Length": "5"}, {"ETag": "b", "Content-Length": "5"}, False),
+    ({"Last-Modified": "x"}, {"Last-Modified": "x"}, True),
+    ({"Last-Modified": "x", "Content-Length": "5"}, {"Last-Modified": "y", "Content-Length": "5"}, False),
+    ({"Content-Length": "5"}, {"Content-Length": "5"}, True),
+    ({"Content-Length": "5"}, {"Content-Length": "6"}, False),
+    ({}, {}, False),
+])
+def test_server_that_ignores_conditions(before, after, same):
+    known = {"url": "u", "etag": before.get("ETag"), "modified": before.get("Last-Modified"),
+             "length": before.get("Content-Length")}
+    reply = type("R", (), {"status_code": 200, "headers": after})
+    assert Collector._unchanged(reply, known, "u") is same
+    assert not Collector._unchanged(reply, known, "other")

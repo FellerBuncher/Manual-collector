@@ -227,7 +227,7 @@ class Collector:
             return ""
         headers = self._conditions(known, ref.src) if present else {}
         with self.http.open(ref.src, headers, throttle=False) as reply:
-            if present and self._unchanged(reply, known, ref.src, headers):
+            if present and self._unchanged(reply, known, ref.src):
                 return ""
             ref.size = int(reply.headers.get("Content-Length") or 0)
             self.stamps[ref.src] = str(reply.headers.get("ETag") or reply.headers.get("Last-Modified") or ref.size)
@@ -350,11 +350,16 @@ class Collector:
         return {}
 
     @staticmethod
-    def _unchanged(reply, known: dict, url: str, headers: dict) -> bool:
-        length = reply.headers.get("Content-Length")
-        # Servers without validators: an unchanged address and size counts as unchanged.
-        return reply.status_code == 304 or bool(
-            not headers and known.get("url") == url and length and known.get("length") == length)
+    def _unchanged(reply, known: dict, url: str) -> bool:
+        if reply.status_code == 304:
+            return True
+        if known.get("url") != url:
+            return False
+        # Some servers ignore the condition and send everything: compare their answer ourselves.
+        for name, header in (("etag", "ETag"), ("modified", "Last-Modified"), ("length", "Content-Length")):
+            if known.get(name) and reply.headers.get(header):
+                return known[name] == reply.headers[header]
+        return False
 
     def _download(self, item: Item, ref: FileRef, folder: Path) -> bool:
         key, known, present = self._known(ref, folder)
@@ -368,7 +373,7 @@ class Collector:
         compare = present and self.opts.existing != "overwrite"
         headers = self._conditions(known, url) if compare else {}
         with self.http.open(url, headers, throttle=item.resolve) as reply:
-            if compare and self._unchanged(reply, known, url, headers):
+            if compare and self._unchanged(reply, known, url):
                 self._keep(present)
                 return False
             length = reply.headers.get("Content-Length")
