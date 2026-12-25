@@ -42,10 +42,7 @@ android {
         }
     }
     packaging {
-        jniLibs {
-            useLegacyPackaging true  // compressed: a smaller download
-            excludes += "**/libsqlite3_python.so"  // a database the app does not use
-        }
+        jniLibs { useLegacyPackaging true }  // compressed: a smaller download
     }
     lint {
         disable "ExpiredTargetSdkVersion"  // a Play Store rule; this app is installed directly

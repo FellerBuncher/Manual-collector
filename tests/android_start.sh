@@ -9,7 +9,8 @@ adb shell am start -W -n nl.dcsmanuals.collector/.MainActivity
 
 fail() {
   adb exec-out screencap -p > screen-failed.png
-  adb logcat -d | grep -E "AndroidRuntime|python|chromium|dcsmanuals" | tail -80
+  # Warnings and errors only: every look at the screen adds a dozen harmless AndroidRuntime lines.
+  adb logcat -d "*:W" | grep -E "AndroidRuntime|python|chromium|dcsmanuals|linker" | tail -80
   echo "FAILED: $1"
   exit 1
 }
