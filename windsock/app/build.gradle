@@ -1,0 +1,38 @@
+plugins { id "com.android.application" }
+
+def version = new File(rootDir, "version.txt").text.trim()
+def numbers = version.tokenize(".").collect { it as int }
+
+android {
+    namespace "io.github.fellerbuncher.windsock"
+    compileSdk 35
+    defaultConfig {
+        applicationId "io.github.fellerbuncher.windsock"
+        minSdk 26
+        targetSdk 35
+        versionName version
+        versionCode numbers[0] * 10000 + numbers[1] * 100 + numbers[2]
+        // The app updates itself from the releases of the repository that built it.
+        buildConfigField "String", "REPO", "\"${System.getenv('GITHUB_REPOSITORY') ?: 'FellerBuncher/Windsock'}\""
+    }
+    buildFeatures { buildConfig true }
+    signingConfigs {
+        release {
+            // Supplied by the build workflow; without them the APK stays unsigned.
+            if (System.getenv("KEYSTORE_FILE")) {
+                storeFile new File(System.getenv("KEYSTORE_FILE"))
+                storeType "PKCS12"
+                storePassword System.getenv("KEYSTORE_PASSWORD")
+                keyAlias System.getenv("KEYSTORE_ALIAS")
+                keyPassword System.getenv("KEYSTORE_PASSWORD")
+            }
+        }
+    }
+    buildTypes {
+        release { signingConfig System.getenv("KEYSTORE_FILE") ? signingConfigs.release : null }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}

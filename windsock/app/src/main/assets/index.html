@@ -1,0 +1,31 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'">
+<title>Windsock</title>
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<link rel="stylesheet" href="app.css">
+</head>
+<body>
+<header>
+  <button id="place" class="place" aria-label="Refresh this place"><b id="place-name">Finding you…</b><span id="place-sub"></span></button>
+  <button id="drone" class="chip" aria-label="Change drone and settings"></button>
+</header>
+<div id="update" class="bar" hidden></div>
+<main>
+  <section id="now" class="pane"></section>
+  <section id="map" class="pane"><div id="leaflet"></div><button id="recentre" class="btn">My location</button></section>
+  <section id="rules" class="pane"></section>
+  <section id="spots" class="pane"></section>
+  <section id="list" class="pane"></section>
+</main>
+<nav id="tabs" aria-label="Sections">
+  <button data-tab="now">Now</button><button data-tab="map">Map</button><button data-tab="rules">Rules</button><button data-tab="spots">Film</button><button data-tab="list">Pilot</button>
+</nav>
+<dialog id="settings"></dialog>
+<script src="leaflet/leaflet.js"></script>
+<script type="module" src="js/app.js"></script>
+</body>
+</html>
