@@ -78,6 +78,13 @@ change the file between syncs, the sync program decides which one wins.
 
 Shortcuts on Windows: `Ctrl+D` bookmark, `Ctrl+F` search, `Alt+Left` back, `Ctrl` with `+`/`-` zoom.
 
+## Deleting manuals
+
+In the **Library**, choose **Delete** at a manual, or **Delete all** for an aircraft (on Windows: select documents or an
+aircraft and press **Delete...**). Windows moves them to the Recycle Bin; on Android they are gone at once. Unticking an
+aircraft only skips it at the next search and deletes nothing. Bookmarks in a deleted manual return when you collect it
+again.
+
 ## Updates
 
 Both tools look for a new release on GitHub at startup and show an **Update** button when there is one. The Windows

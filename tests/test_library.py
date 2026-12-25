@@ -1,5 +1,5 @@
 from manual_collector import library
-from manual_collector.library import ReadingState, list_documents
+from manual_collector.library import ReadingState, delete_documents, list_documents
 
 
 def make(root, *names):
@@ -39,3 +39,25 @@ def test_damaged_state_is_kept_aside(tmp_path):
     (tmp_path / ".reading.json").write_text("{broken")
     assert ReadingState(tmp_path).bookmarks == []
     assert len(list(tmp_path.glob(".reading.damaged-*"))) == 1
+
+
+def test_delete_documents_touches_nothing_else(tmp_path):
+    root = tmp_path / "lib"
+    for rel in ("A/M/one.pdf", "A/M/two.pdf", "A/notes.txt", "B/M/three.pdf"):
+        (root / rel).parent.mkdir(parents=True, exist_ok=True)
+        (root / rel).write_text("x")
+    (tmp_path / "outside.pdf").write_text("x")
+    failed = delete_documents(root, ["A/M/one.pdf", "A/M/two.pdf", "B/M/three.pdf", "A/notes.txt", "../outside.pdf", "A"])
+    assert set(failed) == {"A/notes.txt", "../outside.pdf", "A"}
+    assert (tmp_path / "outside.pdf").exists() and (root / "A/notes.txt").exists()
+    assert not (root / "A/M").exists() and not (root / "B").exists() and root.exists()
+
+
+def test_failed_delete_is_reported(tmp_path):
+    (tmp_path / "a.pdf").write_text("x")
+
+    def refuse(path):
+        raise OSError("in use")
+
+    assert delete_documents(tmp_path, ["a.pdf"], refuse) == {"a.pdf": "in use"}
+    assert (tmp_path / "a.pdf").exists()

@@ -56,20 +56,37 @@ shows "card-test"
 adb exec-out screencap -p > screen-2.png
 echo "The app lists a manual from the SD card"
 
-read -r x y < <(python3 - <<'E'
-import re
-node = next(n for n in re.findall("<node [^>]*>", open("ui.xml").read()) if "card-test" in n)
+# Taps the first item in ui.xml that contains a text.
+tap() {
+  read -r x y < <(python3 - "$1" <<'E'
+import re, sys
+node = next(n for n in re.findall("<node [^>]*>", open("ui.xml").read()) if sys.argv[1] in n)
 a, b, c, d = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
 print((a + c) // 2, (b + d) // 2)
 E
-)
-adb shell input tap "$x" "$y"
+  )
+  adb shell input tap "$x" "$y"
+}
+
+tap "card-test"
+saved=
 for _ in $(seq 20); do
   sleep 2
   if adb shell "cat '$library/.reading.json'" 2> /dev/null | grep -q card-test; then
     adb exec-out screencap -p > screen-3.png
     echo "The reading position is saved on the SD card"
-    exit 0
+    saved=yes
+    break
   fi
 done
-fail "no reading position on the SD card"
+[ -n "$saved" ] || fail "no reading position on the SD card"
+
+adb shell input keyevent KEYCODE_BACK
+shows 'text="Delete"'
+tap 'text="Delete"'
+shows "Yes, delete"
+adb exec-out screencap -p > screen-4.png
+tap "Yes, delete"
+shows "1 manual deleted"
+adb shell "[ ! -e '/storage/$card/Documents/DCS Library/UH-1H Huey' ]" || fail "the manual is still on the SD card"
+echo "The manual is deleted from the SD card"

@@ -65,6 +65,33 @@ def resolve(root: str | Path, rel: str) -> Path:
     return path
 
 
+def delete_documents(root: str | Path, rels: list[str], remove=Path.unlink) -> dict[str, str]:
+    """Remove documents and the folders that become empty; returns the error for each that stayed.
+
+    Only what `list_documents` shows can be removed: the library may hold other files of the user.
+    """
+    root, failed = Path(root), {}
+    known = {d.rel for d in list_documents(root)}
+    for rel in dict.fromkeys(rels):
+        if rel not in known:
+            failed[rel] = "not a document in the library"
+            continue
+        path = root / rel
+        try:
+            remove(path)
+        except OSError as exc:
+            failed[rel] = exc.strerror or str(exc)
+            continue
+        for folder in path.parents:
+            if folder == root:
+                break
+            try:
+                folder.rmdir()  # refuses when something is left in it
+            except OSError:
+                break
+    return failed
+
+
 def _number(value, low: float, high: float) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)) or value != value:
         raise ValueError("Unexpected reading position")
@@ -144,6 +171,11 @@ class ReadingState:
         with self._lock:
             self.bookmarks = [b for b in self.bookmarks if b["id"] != mark_id]
             self._save()
+
+    def visible_bookmarks(self) -> list[dict]:
+        """Bookmarks of documents that exist; the others return when the document is collected again."""
+        there = {f: (self.root / f).is_file() for f in {b["file"] for b in self.bookmarks}}
+        return [b for b in self.bookmarks if there[b["file"]]]
 
     def recent(self, count: int = 4) -> list[str]:
         """Documents read last, newest first, that still exist."""

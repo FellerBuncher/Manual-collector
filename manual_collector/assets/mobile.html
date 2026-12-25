@@ -95,6 +95,7 @@ nav h1{display:none}nav button{flex:1;text-align:center;padding:6px 2px;font-siz
 <div id="rbody"><aside id="rpanel" hidden><h3>Bookmarks</h3><div id="rmarks"></div><h3>Contents</h3><div id="rtoc"></div></aside><div id="view" tabindex="0"><div id="sheets"></div></div></div></div>
 <dialog id="namer" aria-label="Bookmark"><h3 id="ntitle"></h3><input type="search" id="nname" aria-label="Name" maxlength="200">
 <div class="tools"><button id="nok" class="primary">Save</button><button id="ncancel">Cancel</button></div></dialog>
+<dialog id="sure" aria-labelledby="stitle"><h3 id="stitle"></h3><p id="stext"></p><div class="tools"><button id="sno">Keep</button><button id="syes" class="primary">Yes, delete</button></div></dialog>
 <dialog id="picker" aria-label="Choose a folder"><h3>Choose a folder</h3><div class="tools" id="places"></div><small id="cur"></small><div id="dirs"></div>
 <label><input type="search" id="sub" value="DCS Library" aria-label="New folder name" placeholder="New folder inside (optional)"></label>
 <div class="tools"><button id="pok" class="primary">Use this folder</button><button id="pcancel">Cancel</button></div></dialog>
@@ -138,7 +139,10 @@ const loadLibrary=guard(async()=>{const d=await api('library');files=d.files;roo
   if(!files.length&&A&&!A.hasStorage())$('lhint').append(el('button',{onclick:()=>A.requestStorage()},'Allow access'));
   const by=new Map(files.map(f=>[f.rel,f])),rec=d.recent.filter(f=>by.has(f)).slice(0,3);
   $('recent').replaceChildren(...rec.map((f,n)=>el('button',{className:n?'':'primary',onclick:()=>openDoc(f)},(n?'':'Continue: ')+stem(f))));
-  grouped($('files'),files,f=>f.group,f=>{const b=fileButton(f.title.replace(/\.pdf$/i,''),[f.kind,f.progress].filter(Boolean).join(' \u00b7 '),()=>openDoc(f.rel));b.dataset.t=f.rel;return b});
+  grouped($('files'),files,f=>f.group,f=>{const r=el('div',{className:'pair'},fileButton(f.title.replace(/\.pdf$/i,''),[f.kind,f.progress,human(f.size)].filter(Boolean).join(' \u00b7 '),()=>openDoc(f.rel)),
+    el('button',{onclick:()=>remove([f.rel])},'Delete'));r.dataset.t=f.rel;return r});
+  $('files').querySelectorAll('details').forEach(d=>{if(d.querySelectorAll('[data-t]').length>1)d.append(el('div',{className:'tools'},
+    el('button',{onclick:()=>remove([...d.querySelectorAll('[data-t]:not([hidden])')].map(e=>e.dataset.t))},'Delete all')))});
   filter($('files'),$('lfilter'));
   const sorted=[...marks].sort((a,b)=>a.file.localeCompare(b.file)||a.page-b.page||a.offset-b.offset);
   $('bhint').textContent=marks.length?'All bookmarks from all your manuals. Tap one to go there.':'No bookmarks yet. Use Add bookmark while reading.';
@@ -146,6 +150,14 @@ const loadLibrary=guard(async()=>{const d=await api('library');files=d.files;roo
     el('button',{onclick:guard(async()=>{const n=await ask('Rename bookmark',m.name);if(n){await api('rename',{id:m.id,name:n});loadLibrary()}})},'Rename'),
     el('button',{onclick:guard(async()=>{await api('unmark',{id:m.id});loadLibrary()})},'Delete'));r.dataset.t=m.name+' '+m.file;return r});
   filter($('marks'),$('bfilter'))});
+function sure(title,text){return new Promise(done=>{const d=$('sure');$('stitle').textContent=title;$('stext').textContent=text;let yes=false;
+  $('syes').onclick=()=>{yes=true;d.close()};$('sno').onclick=()=>d.close();d.onclose=()=>done(yes);d.showModal();$('sno').focus()})}
+async function remove(rels){const gone=files.filter(f=>rels.includes(f.rel)),n=gone.length,what=n===1?stem(gone[0].rel):n+' manuals of '+gone[0].group;
+  if(!await sure('Delete '+what+'?','This frees '+human(gone.reduce((t,f)=>t+f.size,0))+' and cannot be undone. You can collect manuals again later; your bookmarks in them then return.'))return;
+  try{if(R&&rels.includes(R.rel))await closeDoc();const d=await api('delete',{files:rels}),bad=Object.keys(d.failed).length;
+    document.querySelector('footer').hidden=false;await loadLibrary();
+    say(d.deleted+(d.deleted===1?' manual':' manuals')+' deleted'+(bad?', '+bad+' could not be deleted: '+Object.values(d.failed)[0]:''))}
+  catch(e){document.querySelector('footer').hidden=false;say(e.message)}}
 function ask(title,value){return new Promise(done=>{const d=$('namer');$('ntitle').textContent=title;$('nname').value=value;let answer='';
   $('nok').onclick=()=>{answer=$('nname').value.trim();d.close()};$('ncancel').onclick=()=>d.close();
   $('nname').onkeydown=e=>{if(e.key==='Enter')$('nok').click()};d.onclose=()=>done(answer);d.showModal();$('nname').select()})}

@@ -136,6 +136,8 @@ def test_library_on_the_tablet_is_kept(tablet):
 def test_removed_card_does_not_cost_bookmarks(tablet, monkeypatch):
     start, _internal, card = tablet
     app = start()
+    card.mkdir(parents=True)
+    (card / "a.pdf").write_bytes(b"%PDF")
     app.bookmark({"file": "a.pdf", "page": 1, "offset": 0, "name": "one"})
     card.rename(card.with_name("away"))
     monkeypatch.setattr(webapp.App, "card_missing", lambda self: not card.exists())
@@ -154,3 +156,22 @@ def test_missing_card_is_recognised(tablet):
     assert app.card_missing()
     app.opts.destination = "/storage/emulated/0/Documents/DCS Library"
     assert not app.card_missing()
+
+
+def test_delete(client, tmp_path):
+    library = tmp_path / "Library"
+    for rel in (REL, "UH-1H Huey/Official Manuals/m.pdf", "F-5E/a.pdf"):
+        (library / rel).parent.mkdir(parents=True, exist_ok=True)
+        (library / rel).write_bytes(b"%PDF")
+    client("bookmark", {"file": REL, "page": 1, "offset": 0, "name": "start"})
+    client.app.busy = "collect"
+    assert client("delete", {"files": [REL]})[0] == 400 and (library / REL).exists()
+    client.app.busy = ""
+    assert client("delete", {"files": "x"})[0] == 400
+    assert client("delete", {"files": [REL]})[1] == {"deleted": 1, "failed": {}}
+    reply = client("library")[1]
+    assert [f["rel"] for f in reply["files"]] == ["F-5E/a.pdf", "UH-1H Huey/Official Manuals/m.pdf"]
+    assert reply["files"][0]["size"] == 4 and reply["bookmarks"] == []
+    (library / REL).parent.mkdir()
+    (library / REL).write_bytes(b"%PDF")
+    assert len(client("library")[1]["bookmarks"]) == 1

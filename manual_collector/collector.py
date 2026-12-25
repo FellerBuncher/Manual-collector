@@ -449,6 +449,12 @@ def check_destination(opts: Options) -> None:
 # ------------------------------------------------------------------------ index
 
 
+def refresh_index(root: Path) -> None:
+    """Update index.html after a deletion, when this program made one here."""
+    if (root / MANIFEST).is_file() and (root / "index.html").is_file():
+        write_index(root)
+
+
 def write_index(root: Path) -> Path:
     """index.html: a clickable, searchable overview of the whole library."""
     groups: dict[tuple[str, str], list[Path]] = {}
