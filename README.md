@@ -128,3 +128,7 @@ Built with Qt for Python (LGPL 3), PDF.js by Mozilla (Apache License 2.0, includ
 Chaquopy (MIT) and Requests (Apache License 2.0).
 
 This is a fan project, not connected to Eagle Dynamics or to Chuck's Guides.
+
+## License
+
+Free to use, but not to change: see [LICENSE](LICENSE). Parts made by others keep their own licences.
